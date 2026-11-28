@@ -7432,3 +7432,42 @@ window.addEventListener('keydown', (e) => {
 _restoreSessionSettings();
 _baselineSnapshot = _captureUndoSnapshot();
 _updateUndoButtons();
+
+// ── Open a model from a link ──────────────────────────────────────────────────
+// ?url=<model link> lets another site hand a model straight to BumpMesh, e.g.
+// https://bumpmesh.com/?url=https://example.com/files/part.stl
+// The file is fetched by this browser, so the host must allow it via CORS.
+// The file type comes from the optional &name= parameter, otherwise from the
+// last segment of the link's path. The parameters are removed from the address
+// bar once read, so a reload doesn't fetch the file again.
+async function loadModelFromUrlParam() {
+  const params = new URLSearchParams(location.search);
+  const src = params.get('url');
+  if (!src) return;
+  params.delete('url');
+  const nameParam = params.get('name');
+  params.delete('name');
+  const qs = params.toString();
+  history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+
+  let link;
+  try { link = new URL(src, location.href); } catch { link = null; }
+  if (!link || (link.protocol !== 'https:' && link.protocol !== 'http:')) {
+    alert(t('alerts.loadFailed', { msg: src }));
+    return;
+  }
+  const name = (nameParam || decodeURIComponent(link.pathname.split('/').pop() || '')).replace(/[\\/]/g, '_');
+  if (!MODEL_FILE_RE.test(name)) {
+    alert(t('alerts.unsupportedModelType', { name: name || src }));
+    return;
+  }
+  try {
+    const res = await fetch(link.href);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const file = new File([await res.blob()], name);
+    await handleModelFile(file);
+  } catch (err) {
+    alert(t('alerts.loadFailed', { msg: err.message }));
+  }
+}
+loadModelFromUrlParam();
