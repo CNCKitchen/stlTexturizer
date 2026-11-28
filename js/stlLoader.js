@@ -5,10 +5,17 @@
 
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-import { unzipSync } from 'fflate';
+import { readBoundedZip } from './boundedZip.js';
 import * as THREE from 'three';
 
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
+
+const ZIP_3MF_LIMITS = {
+  inputBytes: MAX_FILE_SIZE,
+  entries: 4096,
+  entryBytes: 64 * 1024 * 1024, // 64 MB
+  totalBytes: 128 * 1024 * 1024, // 128 MB
+}
 
 const stlLoader = new STLLoader();
 const objLoader = new OBJLoader();
@@ -244,27 +251,23 @@ export function loadOBJFile(file) {
  * extension (p:path on <component> elements).
  * Returns { geometry, bounds }.
  */
-export function load3MFFile(file) {
-  if (file.size > MAX_FILE_SIZE) {
-    return Promise.reject(new Error(
-      'File too large (' + Math.round(file.size / 1024 / 1024) + ' MB). Maximum supported: ' + (MAX_FILE_SIZE / 1024 / 1024) + ' MB.'
-    ));
+export async function load3MFFile(file) {
+  if (file.size > ZIP_3MF_LIMITS.inputBytes) {
+    throw new Error(
+      `File too large (${Math.round(file.size / 1024 / 1924)} MB). ` +
+      `Maximum supported: ${ZIP_3MF_LIMITS.inputBytes / 1024 / 1024} MB.`
+    )
   }
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const geometry = parse3MF(new Uint8Array(e.target.result));
-        const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
-        const bounds = computeBounds(geometry);
-        resolve({ geometry, bounds, nanCount, degenerateCount, originOffset });
-      } catch (err) {
-        reject(err);
-      }
-    };
-    reader.onerror = () => reject(new Error('Could not read file'));
-    reader.readAsArrayBuffer(file);
+
+  const entries = await readBoundedZip(file, {
+    include: (name) => name.endsWith('.model'),
+    limits: ZIP_3MF_LIMITS,
   });
+
+  const geometry = parse3MF(entries);
+  const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
+  const bounds = computeBounds(geometry);
+  return { geometry, bounds, nanCount, degenerateCount, originOffset };
 }
 
 const MAX_3MF_TRIANGLES = 10_000_000;
@@ -272,17 +275,24 @@ const MAX_3MF_DEPTH     = 32;
 
 // ── Custom 3MF parser ────────────────────────────────────────────────────────
 
-function parse3MF(data) {
-  const files = unzipSync(data);
+function parse3MF(files) {
+  const MAX_3MF_OBJECT_VISITS = 200_000;
+  const MAX_3MF_INSTANCES = 100_000;
   const decoder = new TextDecoder();
   const parser  = new DOMParser();
+  const documents = new Map();
 
   // Helper: read a file from the zip (keys may have or lack leading slash)
   function readXML(path) {
     const clean = path.replace(/^\//, '');
-    const bytes = files[clean] || files['/' + clean];
+    if (documents.has(clean)) return documents.get(clean);
+
+    const bytes = files.get(clean);
     if (!bytes) return null;
-    return parser.parseFromString(decoder.decode(bytes), 'application/xml');
+
+    const doc = parser.parseFromString(decoder.decode(bytes), 'application/xml');
+    documents.set(clean, doc);
+    return doc;
   }
 
   // Namespace-aware element queries
@@ -304,11 +314,18 @@ function parse3MF(data) {
   };
 
   // Parse all model files and collect objects by (filePath, id)
-  // objectMap: "path#id" → { vertices: Float32Array, triangles: Uint32Array }
+  // objectMap: [path, id] as a JSON key → { vertices: Float32Array, triangles: Uint32Array }
   const objectMap = new Map();
+  const componentsByObject = new Map();
+
+  function objectKey(path, id) {
+    // Normalise path for lookup (strip leading slash, use forward slashes)
+    const normPath = path.replace(/\\/g, '/').replace(/^\//, '');
+    return JSON.stringify([normPath, id]);
+  }
 
   // Find all .model files in the zip
-  const modelPaths = Object.keys(files).filter(f => f.endsWith('.model'));
+  const modelPaths = [...files.keys()];
 
   for (const path of modelPaths) {
     const doc = readXML(path);
@@ -316,6 +333,12 @@ function parse3MF(data) {
     const objects = doc.getElementsByTagNameNS(NS_CORE, 'object');
     for (const obj of objects) {
       const id = obj.getAttribute('id');
+      const key = objectKey(path, id);
+      if (componentsByObject.has(key)) {
+        throw new Error(`Duplicate object ID in 3MF file (${key})`);
+      }
+      componentsByObject.set(key, obj.getElementsByTagNameNS(NS_CORE, 'component'));
+
       const meshEl = obj.getElementsByTagNameNS(NS_CORE, 'mesh')[0];
       if (!meshEl) continue; // component-only object, no inline mesh
 
@@ -342,9 +365,7 @@ function parse3MF(data) {
         }
       }
 
-      // Normalise path for lookup (strip leading slash, use forward slashes)
-      const normPath = path.replace(/^\//, '').replace(/\\/g, '/');
-      objectMap.set(normPath + '#' + id, { vertices, triangles });
+      objectMap.set(key, { vertices, triangles });
     }
   }
 
@@ -361,11 +382,29 @@ function parse3MF(data) {
   // item's transform propagates the scale through every nested component
   // transform — both rotation/scale parts and translation parts.
   const rootUnit  = (rootDoc.documentElement.getAttribute('unit') || 'millimeter').toLowerCase();
-  const unitScale = UNIT_TO_MM[rootUnit] ?? 1;
+  const unitScale = Object.hasOwn(UNIT_TO_MM, rootUnit) ? UNIT_TO_MM[rootUnit] : 1;
   const unitMatrix = new THREE.Matrix4().makeScale(unitScale, unitScale, unitScale);
 
   // Collect final mesh instances: { meshKey, matrix }
   const instances = [];
+  let objectVisits = 0;
+  let totalTris = 0;
+
+  function appendInstance(meshKey, matrix) {
+    if (instances.length >= MAX_3MF_INSTANCES) {
+      throw new Error(`3MF file exceeds the ${MAX_3MF_INSTANCES.toLocaleString()} mesh instance limit`);
+    }
+
+    const nextTotalTris = totalTris + objectMap.get(meshKey).triangles.length / 3;
+    if (nextTotalTris > MAX_3MF_TRIANGLES) {
+      throw new Error(
+        `3MF file contains at least ${nextTotalTris.toLocaleString()} triangles, exceeding the ${MAX_3MF_TRIANGLES.toLocaleString()} limit`
+      );
+    }
+
+    totalTris = nextTotalTris;
+    instances.push({ meshKey, matrix: matrix.clone() });
+  }
 
   function parseTransform(str) {
     if (!str) return new THREE.Matrix4();
@@ -383,13 +422,16 @@ function parse3MF(data) {
   }
 
   function resolveObject(filePath, objectId, parentMatrix, visiting = new Set(), depth = 0) {
+    objectVisits++;
+    if (objectVisits > MAX_3MF_OBJECT_VISITS) {
+      throw new Error(`3MF file exceeds the ${MAX_3MF_OBJECT_VISITS.toLocaleString()} object visit limit`);
+    }
+
     if (depth > MAX_3MF_DEPTH) {
       throw new Error('3MF component hierarchy too deep — possible cyclic reference');
     }
 
-    const normFile = filePath.replace(/^\//, '').replace(/\\/g, '/');
-    const key = normFile + '#' + objectId;
-
+    const key = objectKey(filePath, objectId);
     if (visiting.has(key)) {
       throw new Error(`Cyclic component reference detected in 3MF file (${key})`);
     }
@@ -397,30 +439,23 @@ function parse3MF(data) {
 
     // If this object has a mesh, emit an instance
     if (objectMap.has(key)) {
-      instances.push({ meshKey: key, matrix: parentMatrix.clone() });
+      appendInstance(key, parentMatrix);
     }
 
     // Also check for components (the object may have both mesh + components,
     // or only components referencing other objects)
-    const doc = readXML(filePath);
-    if (!doc) { visiting.delete(key); return; }
-    const objects = doc.getElementsByTagNameNS(NS_CORE, 'object');
-    for (const obj of objects) {
-      if (obj.getAttribute('id') !== objectId) continue;
-      const components = obj.getElementsByTagNameNS(NS_CORE, 'component');
-      for (const comp of components) {
-        const compObjId = comp.getAttribute('objectid');
-        // p:path attribute tells us which file the referenced object lives in
-        let compPath = comp.getAttributeNS(NS_PROD, 'path')
-                    || comp.getAttribute('p:path')
-                    || filePath;
-        if (!compPath.startsWith('/') && !compPath.startsWith('3D')) {
-          compPath = '/' + compPath;
-        }
-        const compTransform = parseTransform(comp.getAttribute('transform'));
-        const combined = parentMatrix.clone().multiply(compTransform);
-        resolveObject(compPath, compObjId, combined, visiting, depth + 1);
+    for (const comp of componentsByObject.get(key) ?? []) {
+      const compObjId = comp.getAttribute('objectid');
+      // p:path attribute tells us which file the referenced object lives in
+      let compPath = comp.getAttributeNS(NS_PROD, 'path')
+                  || comp.getAttribute('p:path')
+                  || filePath;
+      if (!compPath.startsWith('/') && !compPath.startsWith('3D')) {
+        compPath = '/' + compPath;
       }
+      const compTransform = parseTransform(comp.getAttribute('transform'));
+      const combined = parentMatrix.clone().multiply(compTransform);
+      resolveObject(compPath, compObjId, combined, visiting, depth + 1);
     }
 
     visiting.delete(key);
@@ -438,30 +473,18 @@ function parse3MF(data) {
   } else {
     // No build section — just use all meshes directly with the unit scale applied
     for (const [key] of objectMap) {
-      instances.push({ meshKey: key, matrix: unitMatrix.clone() });
+      appendInstance(key, unitMatrix);
     }
   }
 
   if (instances.length === 0) {
     // Fallback: use all parsed meshes with the unit scale applied
     for (const [key] of objectMap) {
-      instances.push({ meshKey: key, matrix: unitMatrix.clone() });
+      appendInstance(key, unitMatrix);
     }
   }
 
   // Build non-indexed BufferGeometry from all instances
-  let totalTris = 0;
-  for (const inst of instances) {
-    const mesh = objectMap.get(inst.meshKey);
-    if (mesh) totalTris += mesh.triangles.length / 3;
-  }
-
-  if (totalTris > MAX_3MF_TRIANGLES) {
-    throw new Error(
-      `3MF file contains ${totalTris.toLocaleString()} triangles, exceeding the ${MAX_3MF_TRIANGLES.toLocaleString()} limit`
-    );
-  }
-
   const positions = new Float32Array(totalTris * 9);
   let writeOffset = 0;
   const tmpV = new THREE.Vector3();
