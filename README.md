@@ -179,6 +179,12 @@ docker compose up -d      # or: podman-compose -f podman-compose.yaml up -d
 ```
 Serves the app on http://localhost:8080. To change the port or container name, copy `.env.example` to `.env` and edit it.
 
+## Integrations
+
+Community projects that bring BumpMesh into other tools. Their authors develop and maintain them independently of CNC Kitchen, and they may bundle an older BumpMesh version than the one on [bumpmesh.com](https://bumpmesh.com).
+
+- **[BumpMesh for Fusion](https://github.com/rdcstout/BumpMeshForFusion)** by Extrusion Therapy — an Autodesk Fusion add-in. It sends a copy of a solid body to BumpMesh inside Fusion, where you choose the faces to texture and save the result as STL or 3MF. The Fusion body and its timeline stay untouched.
+
 ## Dependencies
 
 Loaded via CDN ([jsDelivr](https://www.jsdelivr.com/)) — no build step or npm install needed:
