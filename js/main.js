@@ -7481,7 +7481,12 @@ async function loadModelFromUrlParam() {
     alert(t('alerts.loadFailed', { msg: src }));
     return;
   }
-  const name = (nameParam || decodeURIComponent(link.pathname.split('/').pop() || '')).replace(/[\\/]/g, '_');
+  // A malformed %-sequence in the path would make decodeURIComponent throw and
+  // the link do nothing at all: use the segment as it is then.
+  const segment = link.pathname.split('/').pop() || '';
+  let segmentName;
+  try { segmentName = decodeURIComponent(segment); } catch { segmentName = segment; }
+  const name = (nameParam || segmentName).replace(/[\\/]/g, '_');
   if (!MODEL_FILE_RE.test(name)) {
     alert(t('alerts.unsupportedModelType', { name: name || src }));
     return;
