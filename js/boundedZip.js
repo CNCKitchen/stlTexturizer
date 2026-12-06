@@ -88,7 +88,7 @@ export async function readBoundedZip(file, {include, limits}) {
         try {
             unzip.push(chunk, end === file.size);
         } catch (error) {
-            console.error('3MF ZIP extraction failed', {
+            console.error('ZIP extraction failed', {
                 offset,
                 end,
                 fileSize: file.size,

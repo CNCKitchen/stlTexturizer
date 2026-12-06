@@ -6343,12 +6343,15 @@ function yieldFrame() {
 const PROJECT_STORAGE_KEY = 'bumpmesh-settings';
 const PROJECT_VERSION     = 1;
 const PROJECT_MAX_IMPORT  = 500 * 1024 * 1024; // 500 MB cap on imports
+// Uncompressed limits for a project's entries: enough for the largest model the
+// loaders take (a 500 MB STL) plus paint and textures, while a decompression
+// bomb still stops at a fixed size.
 const ZIP_PROJECT_LIMITS = {
   inputBytes: PROJECT_MAX_IMPORT,
   entries: 128,
-  entryBytes: 256 * 1024 * 1024, // 256 MB
-  totalBytes: 384 * 1024 * 1024, // 384 MB  
-}
+  entryBytes: PROJECT_MAX_IMPORT, // 500 MB
+  totalBytes: 1024 * 1024 * 1024, // 1 GB
+};
 try { localStorage.removeItem(PROJECT_STORAGE_KEY); } catch { /* ignore */ }
 
 // Persisted setting keys — excludes `useDisplacement` (transient UI state).

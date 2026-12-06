@@ -10,12 +10,16 @@ import * as THREE from 'three';
 
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
 
+// Uncompressed limits for the model documents of a 3MF. They only have to stop
+// a decompression bomb, not a large model: BumpMesh writes about 70 bytes of
+// XML per triangle, so a 6 M triangle export is a 420 MB document. One document
+// cannot be larger than 512 MB anyway, the longest string Chrome can decode it into.
 const ZIP_3MF_LIMITS = {
   inputBytes: MAX_FILE_SIZE,
   entries: 4096,
-  entryBytes: 64 * 1024 * 1024, // 64 MB
-  totalBytes: 128 * 1024 * 1024, // 128 MB
-}
+  entryBytes: 512 * 1024 * 1024, // 512 MB
+  totalBytes: 1024 * 1024 * 1024, // 1 GB
+};
 
 const stlLoader = new STLLoader();
 const objLoader = new OBJLoader();
@@ -254,7 +258,7 @@ export function loadOBJFile(file) {
 export async function load3MFFile(file) {
   if (file.size > ZIP_3MF_LIMITS.inputBytes) {
     throw new Error(
-      `File too large (${Math.round(file.size / 1024 / 1924)} MB). ` +
+      `File too large (${Math.round(file.size / 1024 / 1024)} MB). ` +
       `Maximum supported: ${ZIP_3MF_LIMITS.inputBytes / 1024 / 1024} MB.`
     )
   }
