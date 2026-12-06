@@ -87,6 +87,7 @@ See the **[full changelog](https://bumpmesh.com/changelog.html)** for every upda
 - **.OBJ** — via Three.js OBJLoader
 - **.3MF** — ZIP-based format (via fflate decompression)
 - **.STEP / .STP** — CAD B-rep files, tessellated in-browser by [meshStep](https://github.com/CNCKitchen/meshStep) with coarse / standard / fine quality presets
+- **Open from a link** — `?url=<link to a model>` loads that model on startup, so other sites can offer an "Open in BumpMesh" button. The file is fetched by the browser, so its host must send CORS headers (`Access-Control-Allow-Origin`). The file type comes from the link's last path segment, or from an optional `&name=part.stl`.
 
 ### Export
 - Downloads a **binary STL** with displacement baked in
