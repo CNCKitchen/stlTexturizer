@@ -221,41 +221,69 @@ function trianglesIntersectSAT(pos, tA, tB) {
   const nBy = eB0z*eB2x - eB0x*eB2z;
   const nBz = eB0x*eB2y - eB0y*eB2x;
 
-  // Helper: project 6 vertices onto axis, return true if separated
-  function separated(ax, ay, az) {
+  // The axis tests run in coordinates relative to a0 and on unit axes, so the
+  // tolerance below is a length in model units: the same for a model far from
+  // the origin and for triangles of any size (issue #160).
+  const a1lx = a1x-a0x, a1ly = a1y-a0y, a1lz = a1z-a0z;
+  const a2lx = a2x-a0x, a2ly = a2y-a0y, a2lz = a2z-a0z;
+  const b0lx = b0x-a0x, b0ly = b0y-a0y, b0lz = b0z-a0z;
+  const b1lx = b1x-a0x, b1ly = b1y-a0y, b1lz = b1z-a0z;
+  const b2lx = b2x-a0x, b2ly = b2y-a0y, b2lz = b2z-a0z;
+
+  // Intervals closer than this count as touching, not separated: rounding
+  // noise at the size of the pair.
+  const tol = 1e-8 * Math.max(
+    Math.abs(a1lx), Math.abs(a1ly), Math.abs(a1lz), Math.abs(a2lx), Math.abs(a2ly), Math.abs(a2lz),
+    Math.abs(b0lx), Math.abs(b0ly), Math.abs(b0lz), Math.abs(b1lx), Math.abs(b1ly), Math.abs(b1lz),
+    Math.abs(b2lx), Math.abs(b2ly), Math.abs(b2lz));
+
+  const lenSqA = [
+    eA0x*eA0x + eA0y*eA0y + eA0z*eA0z,
+    eA1x*eA1x + eA1y*eA1y + eA1z*eA1z,
+    eA2x*eA2x + eA2y*eA2y + eA2z*eA2z];
+  const lenSqB = [
+    eB0x*eB0x + eB0y*eB0y + eB0z*eB0z,
+    eB1x*eB1x + eB1y*eB1y + eB1z*eB1z,
+    eB2x*eB2x + eB2y*eB2y + eB2z*eB2z];
+
+  // Helper: project the 6 vertices onto the axis, return true if separated.
+  // refSq = |u|²·|v|² of the two edges the axis is the cross product of.
+  function separated(ax, ay, az, refSq) {
     const lenSq = ax*ax + ay*ay + az*az;
-    if (lenSq < 1e-20) return false; // degenerate axis, skip
+    // Parallel edges or a zero-length one: no direction to normalise, skip
+    if (!(lenSq > 1e-20 * refSq)) return false;
+    const inv = 1 / Math.sqrt(lenSq);
 
-    const pA0 = a0x*ax + a0y*ay + a0z*az;
-    const pA1 = a1x*ax + a1y*ay + a1z*az;
-    const pA2 = a2x*ax + a2y*ay + a2z*az;
-    const pB0 = b0x*ax + b0y*ay + b0z*az;
-    const pB1 = b1x*ax + b1y*ay + b1z*az;
-    const pB2 = b2x*ax + b2y*ay + b2z*az;
+    const pA1 = (a1lx*ax + a1ly*ay + a1lz*az) * inv;
+    const pA2 = (a2lx*ax + a2ly*ay + a2lz*az) * inv;
+    const pB0 = (b0lx*ax + b0ly*ay + b0lz*az) * inv;
+    const pB1 = (b1lx*ax + b1ly*ay + b1lz*az) * inv;
+    const pB2 = (b2lx*ax + b2ly*ay + b2lz*az) * inv;
 
-    const minA = Math.min(pA0, pA1, pA2), maxA = Math.max(pA0, pA1, pA2);
+    // a0 is the local origin: it projects to 0
+    const minA = Math.min(0, pA1, pA2), maxA = Math.max(0, pA1, pA2);
     const minB = Math.min(pB0, pB1, pB2), maxB = Math.max(pB0, pB1, pB2);
 
-    // Use a relative epsilon for the overlap test
-    const eps = 1e-8 * Math.max(Math.abs(maxA), Math.abs(maxB), Math.abs(minA), Math.abs(minB), 1);
-    return maxA < minB - eps || maxB < minA - eps;
+    return maxA < minB - tol || maxB < minA - tol;
   }
 
   // Test face normal of A
-  if (separated(nAx, nAy, nAz)) return false;
+  if (separated(nAx, nAy, nAz, lenSqA[0] * lenSqA[2])) return false;
   // Test face normal of B
-  if (separated(nBx, nBy, nBz)) return false;
+  if (separated(nBx, nBy, nBz, lenSqB[0] * lenSqB[2])) return false;
 
   // 9 edge cross products
   const edgesA = [[eA0x,eA0y,eA0z],[eA1x,eA1y,eA1z],[eA2x,eA2y,eA2z]];
   const edgesB = [[eB0x,eB0y,eB0z],[eB1x,eB1y,eB1z],[eB2x,eB2y,eB2z]];
 
-  for (const eA of edgesA) {
-    for (const eB of edgesB) {
+  for (let i = 0; i < 3; i++) {
+    const eA = edgesA[i];
+    for (let j = 0; j < 3; j++) {
+      const eB = edgesB[j];
       const cx = eA[1]*eB[2] - eA[2]*eB[1];
       const cy = eA[2]*eB[0] - eA[0]*eB[2];
       const cz = eA[0]*eB[1] - eA[1]*eB[0];
-      if (separated(cx, cy, cz)) return false;
+      if (separated(cx, cy, cz, lenSqA[i] * lenSqB[j])) return false;
     }
   }
 
@@ -288,14 +316,8 @@ function trianglesIntersectSAT(pos, tA, tB) {
 
   // Tolerance: a small fraction of the smaller triangle's longest edge.
   // This catches touching/grazing without missing real penetrations.
-  const maxEdgeA = Math.max(
-    eA0x*eA0x + eA0y*eA0y + eA0z*eA0z,
-    eA1x*eA1x + eA1y*eA1y + eA1z*eA1z,
-    eA2x*eA2x + eA2y*eA2y + eA2z*eA2z);
-  const maxEdgeB = Math.max(
-    eB0x*eB0x + eB0y*eB0y + eB0z*eB0z,
-    eB1x*eB1x + eB1y*eB1y + eB1z*eB1z,
-    eB2x*eB2x + eB2y*eB2y + eB2z*eB2z);
+  const maxEdgeA = Math.max(lenSqA[0], lenSqA[1], lenSqA[2]);
+  const maxEdgeB = Math.max(lenSqB[0], lenSqB[1], lenSqB[2]);
   const eps = 1e-4 * Math.sqrt(Math.min(maxEdgeA, maxEdgeB));
 
   // B must straddle A's plane: needs verts on both sides beyond tolerance
