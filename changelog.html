@@ -279,6 +279,21 @@
          the "Latest" badge follows the first entry automatically. -->
     <ol class="timeline" id="timeline">
 
+      <li class="release" id="v1.5.3">
+        <div class="release-meta">
+          <a class="version" href="#v1.5.3">v1.5.3</a>
+          <time datetime="2026-12-06">6 Dec 2026</time>
+        </div>
+        <h2>Cleaner exports, fewer false warnings</h2>
+        <ul>
+          <li>With a <strong>Smooth Mask</strong>, a masked surface close behind a textured one (a thin wall) no longer dents the textured face in the export. The export now ramps up from the mask boundary only, like the preview. Thanks to Andre.</li>
+          <li>Needle triangles in the input (very long and extremely thin, as some CAD exports leave them) no longer cause scars and non-manifold edges in the export. Thanks to Andre.</li>
+          <li>The advanced mesh check no longer reports triangles as intersecting when they only lie close together. This showed up as thousands of false warnings on finely tessellated CAD models. Thanks to inspiired-av for tracking it down.</li>
+          <li>The fill tool&rsquo;s Max angle is now saved with your session and your projects.</li>
+          <li>Updated Russian translation, thanks to WonderCRM.</li>
+        </ul>
+      </li>
+
       <li class="release" id="v1.5.2">
         <div class="release-meta">
           <a class="version" href="#v1.5.2">v1.5.2</a>
