@@ -2005,27 +2005,18 @@ function wireEvents() {
   updateBrushCursorHardness();
 
   exclThresholdSlider.addEventListener('input', () => {
-    bucketThreshold = parseFloat(exclThresholdSlider.value);
-    exclThresholdVal.value = bucketThreshold;
-    _lastHoverTriIdx = -1; // invalidate hover so next mousemove re-computes
+    setBucketThreshold(exclThresholdSlider.value);
   });
   exclThresholdSlider.addEventListener('dblclick', () => {
-    exclThresholdSlider.value = exclThresholdSlider.defaultValue;
-    bucketThreshold = parseFloat(exclThresholdSlider.value);
-    exclThresholdVal.value = bucketThreshold;
-    _lastHoverTriIdx = -1;
+    setBucketThreshold(exclThresholdSlider.defaultValue);
+    _autoSaveSettings();
   });
   exclThresholdVal.addEventListener('change', () => {
-    bucketThreshold = Math.max(0, Math.min(180, parseFloat(exclThresholdVal.value) || 20));
-    exclThresholdSlider.value = bucketThreshold;
-    exclThresholdVal.value = bucketThreshold;
-    _lastHoverTriIdx = -1;
+    setBucketThreshold(exclThresholdVal.value);
   });
   addFineWheelSupport(exclThresholdVal, (v) => {
-    bucketThreshold = Math.max(0, Math.min(180, v));
-    exclThresholdSlider.value = bucketThreshold;
-    exclThresholdVal.value = bucketThreshold;
-    _lastHoverTriIdx = -1;
+    setBucketThreshold(v);
+    _autoSaveSettings();
   });
 
   exclClearBtn.addEventListener('click', () => {
@@ -6421,6 +6412,9 @@ function getSettingsSnapshot() {
     };
   });
   snap.activeLayer = activeLayer;
+  // Tool state rather than a texture setting, so it is not in PERSISTED_KEYS:
+  // layer and undo snapshots leave it alone (issue #152).
+  snap.bucketThreshold = bucketThreshold;
   return snap;
 }
 
@@ -6543,6 +6537,19 @@ function _migrateSnapshotScaleToMm(snap) {
 }
 
 /**
+ * Set the fill tool's Max angle (degrees, 0–180) and bring its slider and
+ * number field in line. Anything that is not a number gives the default.
+ */
+function setBucketThreshold(value) {
+  const v = parseFloat(value);
+  const fallback = parseFloat(exclThresholdSlider.defaultValue);
+  bucketThreshold = Math.max(0, Math.min(180, Number.isFinite(v) ? v : fallback));
+  exclThresholdSlider.value = bucketThreshold;
+  exclThresholdVal.value = bucketThreshold;
+  _lastHoverTriIdx = -1; // invalidate hover so next mousemove re-computes
+}
+
+/**
  * Apply a settings snapshot to the live UI. Drives each control through the
  * same event it fires on user input (via dispatchEvent), so linkSlider's
  * clamp/display/preview flow runs unchanged.
@@ -6645,6 +6652,9 @@ function applySettingsSnapshot(snap) {
     preserveUntexturedChk.checked = snap.preserveUntextured;
     preserveUntexturedChk.dispatchEvent(new Event('change', { bubbles: true }));
   }
+
+  // Fill tool's Max angle: only session and project snapshots carry it.
+  if (snap.bucketThreshold != null) setBucketThreshold(snap.bucketThreshold);
 
   // Cylindrical-mode state. cylinderCenterX/Y/radius pass through unchanged
   // (null is meaningful — falls back to AABB defaults during projection).
