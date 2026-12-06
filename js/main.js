@@ -39,7 +39,8 @@ import { getScaleReferenceLengths, isStampActive, stampFrame, stampUV, stampUnto
 import { buildOutlineWrap, outlineWrapPlaces } from './outlineWrap.js';
 import { QuantizedPointMap } from './meshIndex.js';
 import { APP_VERSION } from './version.js';
-import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate';
+import { zipSync, strToU8, strFromU8 } from 'fflate';
+import { readBoundedZip } from './boundedZip.js';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -6342,6 +6343,12 @@ function yieldFrame() {
 const PROJECT_STORAGE_KEY = 'bumpmesh-settings';
 const PROJECT_VERSION     = 1;
 const PROJECT_MAX_IMPORT  = 500 * 1024 * 1024; // 500 MB cap on imports
+const ZIP_PROJECT_LIMITS = {
+  inputBytes: PROJECT_MAX_IMPORT,
+  entries: 128,
+  entryBytes: 256 * 1024 * 1024, // 256 MB
+  totalBytes: 384 * 1024 * 1024, // 384 MB  
+}
 try { localStorage.removeItem(PROJECT_STORAGE_KEY); } catch { /* ignore */ }
 
 // Persisted setting keys — excludes `useDisplacement` (transient UI state).
@@ -7024,8 +7031,8 @@ async function importProject(file) {
   if (file.size > PROJECT_MAX_IMPORT) {
     throw new Error(`File too large (${(file.size / 1024 / 1024).toFixed(1)} MB, max 500 MB)`);
   }
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
+  
+  const bytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
 
   // A .bumpmesh project is a ZIP (PK\x03\x04). If the user picked a bare model
   // file here instead — common on macOS Chrome, where the accept=".bumpmesh"
@@ -7041,7 +7048,12 @@ async function importProject(file) {
     return;
   }
 
-  const unzipped = unzipSync(bytes);
+  const entries = await readBoundedZip(file, {
+    include: () => true,
+    limits: ZIP_PROJECT_LIMITS,
+  });
+
+  const unzipped = Object.assign(Object.create(null), Object.fromEntries(entries));
 
   const settingsBytes = unzipped['settings.json'];
   const data = settingsBytes ? JSON.parse(strFromU8(settingsBytes)) : null;
