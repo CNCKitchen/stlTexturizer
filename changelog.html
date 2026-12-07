@@ -279,6 +279,19 @@
          the "Latest" badge follows the first entry automatically. -->
     <ol class="timeline" id="timeline">
 
+      <li class="release" id="v1.5.4">
+        <div class="release-meta">
+          <a class="version" href="#v1.5.4">v1.5.4</a>
+          <time datetime="2026-12-07">7 Dec 2026</time>
+        </div>
+        <h2>Open a model from a link, safer and faster 3MF loading</h2>
+        <ul>
+          <li><strong>Open from a link:</strong> <code>bumpmesh.com/?url=&lt;link to a model&gt;</code> opens that model on startup, so other sites can offer an &ldquo;Open in BumpMesh&rdquo; button. Your browser fetches the file directly, so nothing passes through a server; the model&rsquo;s host has to allow that (CORS). Thanks to Peter G Jones.</li>
+          <li>Security: the ZIP library is updated to fflate 0.8.3, which fixes a browser-tab hang on a malformed 3MF or project file (CVE-2026-45820). 3MF and project imports now also enforce size limits, so a file built to unpack to an enormous size is rejected instead of exhausting memory. Thanks to loganvxr.</li>
+          <li>Large 3MF files load faster.</li>
+        </ul>
+      </li>
+
       <li class="release" id="v1.5.3">
         <div class="release-meta">
           <a class="version" href="#v1.5.3">v1.5.3</a>
