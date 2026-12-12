@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ 세분화 중 삼각형 안전 제한에 도달했습니다 — 결과가 요청한 에지 길이보다 여전히 거칠 수 있습니다.",
   "warnings.preserveOverBudget": "⚠ 텍스처 없는 표면만으로 삼각형 한도를 초과합니다 — 해당 표면이 보존되어 내보내기가 한도를 초과했습니다.",
   "warnings.softwareRendering": "⚠ 3D가 CPU에서 렌더링되고 있습니다 — 이 브라우저에서 하드웨어 가속이 꺼져 있거나 사용할 수 없어 뷰어가 느립니다. 브라우저 설정에서 '가능한 경우 그래픽 가속 사용'을 켜고 브라우저를 다시 시작하세요. 그러면 chrome://gpu에 WebGL이 'Hardware accelerated'로 표시되어야 합니다. GPU가 여러 개인 노트북에서는 OS 그래픽 설정에서 브라우저를 '고성능'으로 설정하세요.",
+  "warnings.canvasReadback": "⚠ 이 브라우저는 canvas의 이미지 데이터 읽기를 차단합니다(핑거프린팅 방지 기능. resistFingerprinting을 켠 Firefox, LibreWolf, Tor Browser 등). 미리보기는 정상으로 보이지만 내보내거나 베이크한 텍스처는 무작위 노이즈가 됩니다. 이 사이트에 canvas 접근을 허용하고(주소 표시줄의 canvas 아이콘) 페이지를 새로 고치거나 다른 브라우저를 사용하세요.",
   "ui.exportStl": "STL 내보내기",
   "ui.export3mf": "3MF 내보내기",
   "tooltips.exportStl": "대부분의 슬라이서와 폭넓게 호환됩니다",

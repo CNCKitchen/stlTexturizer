@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Veiligheidslimiet voor driehoeken bereikt tijdens onderverdeling — resultaat kan grover blijven dan de gevraagde randlengte.",
   "warnings.preserveOverBudget": "⚠ Alleen de niet-getextureerde oppervlakken overschrijden al de driehoeklimiet — ze zijn behouden, dus de export zit boven de limiet.",
   "warnings.softwareRendering": "⚠ 3D wordt op de CPU gerenderd — hardwareversnelling staat uit of is niet beschikbaar in deze browser, dus de weergave zal traag zijn. Zet “Grafische versnelling gebruiken indien beschikbaar” aan in de browserinstellingen en start de browser opnieuw; chrome://gpu zou WebGL dan als “Hardware accelerated” moeten tonen. Op laptops met meerdere GPU's: stel de browser in de grafische instellingen van het besturingssysteem in op “Hoge prestaties”.",
+  "warnings.canvasReadback": "⚠ Deze browser blokkeert het uitlezen van afbeeldingsgegevens uit een canvas (een bescherming tegen fingerprinting, zoals in Firefox met resistFingerprinting, LibreWolf of Tor Browser). De voorvertoning klopt, maar een geëxporteerde of gebakken textuur zou als willekeurige ruis uitkomen. Sta canvastoegang toe voor deze site (canvaspictogram in de adresbalk) en laad de pagina opnieuw, of gebruik een andere browser.",
   "ui.exportStl": "STL exporteren",
   "ui.export3mf": "3MF exporteren",
   "tooltips.exportStl": "Breed compatibel met alle slicers",

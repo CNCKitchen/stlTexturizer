@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Limite di sicurezza dei triangoli raggiunto durante la suddivisione — il risultato potrebbe comunque essere più grossolano della lunghezza del bordo richiesta.",
   "warnings.preserveOverBudget": "⚠ Le superfici non testurizzate superano da sole il limite di triangoli — sono state preservate, quindi l'esportazione supera il limite.",
   "warnings.softwareRendering": "⚠ Il 3D viene elaborato dalla CPU — l'accelerazione hardware è disattivata o non disponibile in questo browser, quindi la visualizzazione sarà lenta. Attiva «Usa accelerazione grafica se disponibile» nelle impostazioni del browser e riavvialo; chrome://gpu dovrebbe poi indicare WebGL come «Hardware accelerated». Sui portatili con più GPU, imposta il browser su «Prestazioni elevate» nelle impostazioni grafiche del sistema operativo.",
+  "warnings.canvasReadback": "⚠ Questo browser blocca la lettura dei dati immagine di un canvas (una protezione contro il fingerprinting, come in Firefox con resistFingerprinting, LibreWolf o Tor Browser). L’anteprima è corretta, ma una texture esportata o applicata risulterebbe rumore casuale. Consenti l’accesso al canvas per questo sito (icona canvas nella barra degli indirizzi) e ricarica la pagina, oppure usa un altro browser.",
   "ui.exportStl": "Esporta STL",
   "ui.export3mf": "Esporta 3MF",
   "tooltips.exportStl": "Ampiamente compatibile con tutti gli slicer",

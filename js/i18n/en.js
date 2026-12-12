@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Triangle safety cap hit during subdivision — result may still be coarser than requested edge length.",
   "warnings.preserveOverBudget": "⚠ Untextured surfaces alone exceed the triangle limit — they were preserved, so the export is over the limit.",
   "warnings.softwareRendering": "⚠ 3D is being rendered on the CPU — hardware acceleration is off or unavailable in this browser, so the viewer will be slow. Turn on “Use graphics acceleration when available” in the browser settings and restart it; chrome://gpu should then list WebGL as “Hardware accelerated”. On laptops with several GPUs, set the browser to “High performance” in the OS graphics settings.",
+  "warnings.canvasReadback": "⚠ This browser blocks reading image data from a canvas (a fingerprinting protection, as in Firefox with resistFingerprinting, LibreWolf or Tor Browser). The preview looks right, but an exported or baked texture would come out as random noise. Allow canvas access for this site (canvas icon in the address bar) and reload the page, or use another browser.",
   "ui.exportStl": "Export STL",
   "ui.export3mf": "Export 3MF",
   "tooltips.exportStl": "Widely compatible with all slicers",

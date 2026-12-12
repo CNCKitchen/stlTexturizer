@@ -240,6 +240,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Osiągnięto bezpieczny limit trójkątów podczas zagęszczania - wynik może być mniej szczegółowy niż oczekiwana długość krawędzi.",
   "warnings.preserveOverBudget": "⚠ Same powierzchnie bez tekstury przekraczają limit trójkątów — zostały zachowane, więc eksport przekracza limit.",
   "warnings.softwareRendering": "⚠ 3D jest renderowane na procesorze — akceleracja sprzętowa jest wyłączona lub niedostępna w tej przeglądarce, więc podgląd będzie działał wolno. Włącz „Użyj akceleracji graficznej, jeśli jest dostępna” w ustawieniach przeglądarki i uruchom ją ponownie; chrome://gpu powinno wtedy pokazywać WebGL jako „Hardware accelerated”. W laptopach z kilkoma kartami graficznymi ustaw przeglądarkę na „Wysoka wydajność” w ustawieniach grafiki systemu.",
+  "warnings.canvasReadback": "⚠ Ta przeglądarka blokuje odczyt danych obrazu z elementu canvas (ochrona przed fingerprintingiem, np. Firefox z resistFingerprinting, LibreWolf lub Tor Browser). Podgląd wygląda poprawnie, ale wyeksportowana lub wypalona tekstura wyszłaby jako losowy szum. Zezwól tej stronie na dostęp do canvas (ikona canvas na pasku adresu) i odśwież stronę albo użyj innej przeglądarki.",
   "ui.exportStl": "Eksportuj STL",
   "ui.export3mf": "Eksportuj 3MF",
   "tooltips.exportStl": "Wysoka kompatybilność ze wszystkimi slicerami",

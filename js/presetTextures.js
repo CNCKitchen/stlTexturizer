@@ -28,6 +28,45 @@ function fitDimensions(imgW, imgH, maxSize = SIZE) {
   return { w: Math.round(imgW * scale), h: Math.round(imgH * scale) };
 }
 
+// ── Canvas readback self-test ─────────────────────────────────────────────────
+// Export and bake displace the mesh from getImageData() pixels, while the
+// preview samples the same canvas on the GPU. Browsers with canvas
+// fingerprinting protection (Firefox resistFingerprinting, LibreWolf, Tor /
+// Mullvad Browser) hand getImageData() a random placeholder pattern instead of
+// the real pixels: the preview looks right and the export is noise (#161).
+// Write a known pattern, read it back, compare. Only success is cached — the
+// user can grant canvas access while the page is open.
+let _readbackOk = false;
+
+export function canvasReadbackWorks() {
+  if (_readbackOk) return true;
+  try {
+    const N = 16;
+    const ctx = makeCanvas(N).getContext('2d', { willReadFrequently: true });
+    const src = ctx.createImageData(N, N);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const o = (y * N + x) * 4;
+        src.data[o]     = x * 17;
+        src.data[o + 1] = y * 17;
+        src.data[o + 2] = (x ^ y) * 17;
+        src.data[o + 3] = 255;   // opaque: no premultiplication rounding
+      }
+    }
+    ctx.putImageData(src, 0, 0);
+    const got = ctx.getImageData(0, 0, N, N).data;
+    let diff = 0;
+    for (let i = 0; i < got.length; i++) diff += Math.abs(got[i] - src.data[i]);
+    // Mean error per channel. Exact in a normal browser; a small tolerance
+    // lets through protections that only flip low bits (harmless for a
+    // heightmap), while a placeholder pattern is off by ~85 on average.
+    _readbackOk = diff / got.length <= 4;
+  } catch {
+    _readbackOk = false;
+  }
+  return _readbackOk;
+}
+
 // ── Image-based presets ───────────────────────────────────────────────────────
 // category: gallery filter group (see PRESET_CATEGORIES).
 // credit:   'hero' = derived from Hero Patterns (CC BY 4.0, attribution required),

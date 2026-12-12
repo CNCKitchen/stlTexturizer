@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Při zjemňování byl dosažen bezpečnostní limit trojúhelníků — výsledek může být stále hrubší než požadovaná délka hrany.",
   "warnings.preserveOverBudget": "⚠ Samotné netexturované povrchy překračují limit trojúhelníků — byly zachovány, takže export limit překračuje.",
   "warnings.softwareRendering": "⚠ 3D se vykresluje na CPU — hardwarová akcelerace je v tomto prohlížeči vypnutá nebo nedostupná, takže prohlížeč modelu bude pomalý. V nastavení prohlížeče zapněte „Použít grafickou akceleraci, je-li k dispozici“ a prohlížeč restartujte; chrome://gpu by pak měl u WebGL uvádět „Hardware accelerated“. Na noteboocích s více GPU nastavte v grafickém nastavení systému pro prohlížeč „Vysoký výkon“.",
+  "warnings.canvasReadback": "⚠ Tento prohlížeč blokuje čtení obrazových dat z canvasu (ochrana proti fingerprintingu, např. Firefox s resistFingerprinting, LibreWolf nebo Tor Browser). Náhled vypadá správně, ale exportovaná nebo zapečená textura by vyšla jako náhodný šum. Povolte tomuto webu přístup ke canvasu (ikona canvasu v adresním řádku) a načtěte stránku znovu, nebo použijte jiný prohlížeč.",
   "ui.exportStl": "Exportovat STL",
   "ui.export3mf": "Exportovat 3MF",
   "tooltips.exportStl": "Široce kompatibilní se všemi slicery",

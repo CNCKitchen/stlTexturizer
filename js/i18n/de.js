@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Dreiecks-Sicherheitsgrenze bei der Unterteilung erreicht — Ergebnis kann gröber als gewünschte Kantenlänge sein.",
   "warnings.preserveOverBudget": "⚠ Die untexturierten Flächen überschreiten allein schon das Dreieckslimit — sie wurden erhalten, daher liegt der Export über dem Limit.",
   "warnings.softwareRendering": "⚠ 3D wird auf der CPU berechnet — die Hardwarebeschleunigung ist in diesem Browser aus oder nicht verfügbar, daher ist die Ansicht langsam. Aktiviere „Grafikbeschleunigung verwenden, wenn verfügbar“ in den Browsereinstellungen und starte den Browser neu; unter chrome://gpu sollte WebGL dann als „Hardware accelerated“ erscheinen. Bei Laptops mit mehreren GPUs den Browser in den Grafikeinstellungen des Betriebssystems auf „Hohe Leistung“ stellen.",
+  "warnings.canvasReadback": "⚠ Dieser Browser blockiert das Auslesen von Canvas-Bilddaten (ein Fingerprinting-Schutz, etwa in Firefox mit resistFingerprinting, LibreWolf oder Tor Browser). Die Vorschau stimmt, aber eine exportierte oder eingebrannte Textur würde als zufälliges Rauschen herauskommen. Erlaube dieser Seite den Canvas-Zugriff (Canvas-Symbol in der Adressleiste) und lade die Seite neu, oder nutze einen anderen Browser.",
   "ui.exportStl": "STL exportieren",
   "ui.export3mf": "3MF exportieren",
   "tooltips.exportStl": "Mit allen Slicern kompatibel",

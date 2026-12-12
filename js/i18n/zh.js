@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ 细分过程中达到了 2000 万三角形的安全上限 — 结果可能仍比请求的边长要粗糙。",
   "warnings.preserveOverBudget": "⚠ 仅无纹理表面就已超过三角形上限 — 这些表面被保留，因此导出超出上限。",
   "warnings.softwareRendering": "⚠ 3D 正在由 CPU 渲染 — 此浏览器的硬件加速已关闭或不可用，因此查看器会很慢。请在浏览器设置中开启“使用图形加速功能（如果可用）”并重启浏览器；之后 chrome://gpu 应显示 WebGL 为“Hardware accelerated”。对于配有多个 GPU 的笔记本电脑，请在操作系统的图形设置中将浏览器设为“高性能”。",
+  "warnings.canvasReadback": "⚠ 此浏览器阻止读取 canvas 的图像数据（一种防指纹保护，例如启用 resistFingerprinting 的 Firefox、LibreWolf 或 Tor Browser）。预览看起来正常，但导出或烘焙的纹理会变成随机噪声。请允许本站访问 canvas（地址栏中的 canvas 图标）并重新加载页面，或换用其他浏览器。",
   "ui.exportStl": "导出 STL",
   "ui.export3mf": "导出 3MF",
   "tooltips.exportStl": "兼容所有切片软件",

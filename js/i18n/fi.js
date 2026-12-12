@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Kolmioiden turvaraja saavutettiin verkon tihennyksessä — tulos voi jäädä pyydettyä särmän pituutta karkeammaksi.",
   "warnings.preserveOverBudget": "⚠ Jo teksturoimattomat pinnat ylittävät kolmiorajan — ne säilytettiin, joten vienti ylittää rajan.",
   "warnings.softwareRendering": "⚠ 3D-näkymä piirretään prosessorilla — laitteistokiihdytys on pois päältä tai ei käytettävissä tässä selaimessa, joten näkymä on hidas. Ota selaimen asetuksista käyttöön ”Käytä grafiikkakiihdytystä, kun se on käytettävissä” ja käynnistä selain uudelleen; chrome://gpu-sivulla WebGL:n pitäisi sen jälkeen näkyä tilassa ”Hardware accelerated”. Jos kannettavassa on useita näytönohjaimia, aseta selain käyttöjärjestelmän grafiikka-asetuksissa tilaan ”Suuri suorituskyky”.",
+  "warnings.canvasReadback": "⚠ Tämä selain estää kuvadatan lukemisen canvas-elementistä (sormenjälkisuojaus, esim. Firefox resistFingerprinting-asetuksella, LibreWolf tai Tor Browser). Esikatselu näyttää oikealta, mutta viety tai paistettu tekstuuri olisi satunnaista kohinaa. Salli tälle sivustolle canvas-käyttö (canvas-kuvake osoitepalkissa) ja lataa sivu uudelleen, tai käytä toista selainta.",
   "ui.exportStl": "Vie STL",
   "ui.export3mf": "Vie 3MF",
   "tooltips.exportStl": "Yhteensopiva yleisten viipalointiohjelmien (slicer) kanssa",

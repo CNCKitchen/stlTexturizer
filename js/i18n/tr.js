@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Bölünme sırasında poligon güvenlik sınırına ulaşıldı. Sonuçlar talep edilen kenar uzunluğundan daha kaba kalabilir. ",
   "warnings.preserveOverBudget": "⚠ Dokusuz yüzeyler tek başına üçgen sınırını aşıyor — korundukları için dışa aktarma sınırın üzerinde.",
   "warnings.softwareRendering": "⚠ 3D, CPU üzerinde işleniyor — bu tarayıcıda donanım hızlandırma kapalı veya kullanılamıyor, bu yüzden görüntüleyici yavaş çalışacak. Tarayıcı ayarlarında “Mümkün olduğunda grafik hızlandırmayı kullan” seçeneğini açıp tarayıcıyı yeniden başlatın; ardından chrome://gpu, WebGL'i “Hardware accelerated” olarak göstermelidir. Birden fazla GPU'lu dizüstü bilgisayarlarda, işletim sisteminin grafik ayarlarından tarayıcıyı “Yüksek performans” olarak ayarlayın.",
+  "warnings.canvasReadback": "⚠ Bu tarayıcı canvas görüntü verilerinin okunmasını engelliyor (parmak izi koruması; ör. resistFingerprinting açık Firefox, LibreWolf veya Tor Browser). Önizleme doğru görünür, ancak dışa aktarılan veya işlenen doku rastgele gürültü olarak çıkar. Bu site için canvas erişimine izin verin (adres çubuğundaki canvas simgesi) ve sayfayı yeniden yükleyin ya da başka bir tarayıcı kullanın.",
   "ui.exportStl": "STL Olarak Dışa Aktar",
   "ui.export3mf": "3MF Olarak Dışa Aktar",
   "tooltips.exportStl": "Bütün Slicer'lar ile çoğunlukla uyumludur",

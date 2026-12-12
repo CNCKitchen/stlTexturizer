@@ -147,9 +147,15 @@
             </button>
           </div>
         </div>
-        <div id="gpu-warning" class="gpu-warning hidden" role="alert">
-          <span data-i18n="warnings.softwareRendering">⚠ 3D is being rendered on the CPU — hardware acceleration is off or unavailable in this browser, so the viewer will be slow. Turn on “Use graphics acceleration when available” in the browser settings and restart it; chrome://gpu should then list WebGL as “Hardware accelerated”. On laptops with several GPUs, set the browser to “High performance” in the OS graphics settings.</span>
-          <button id="gpu-warning-dismiss" class="gpu-warning-dismiss" aria-label="Dismiss">&times;</button>
+        <div id="viewport-warnings" class="viewport-warnings">
+          <div id="gpu-warning" class="gpu-warning hidden" role="alert">
+            <span data-i18n="warnings.softwareRendering">⚠ 3D is being rendered on the CPU — hardware acceleration is off or unavailable in this browser, so the viewer will be slow. Turn on “Use graphics acceleration when available” in the browser settings and restart it; chrome://gpu should then list WebGL as “Hardware accelerated”. On laptops with several GPUs, set the browser to “High performance” in the OS graphics settings.</span>
+            <button id="gpu-warning-dismiss" class="gpu-warning-dismiss" aria-label="Dismiss">&times;</button>
+          </div>
+          <div id="readback-warning" class="gpu-warning hidden" role="alert">
+            <span data-i18n="warnings.canvasReadback">⚠ This browser blocks reading image data from a canvas (a fingerprinting protection, as in Firefox with resistFingerprinting, LibreWolf or Tor Browser). The preview looks right, but an exported or baked texture would come out as random noise. Allow canvas access for this site (canvas icon in the address bar) and reload the page, or use another browser.</span>
+            <button id="readback-warning-dismiss" class="gpu-warning-dismiss" aria-label="Dismiss">&times;</button>
+          </div>
         </div>
         <div id="store-cta-wrapper">
           <span id="store-cta">

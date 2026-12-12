@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Limite de sécurité de triangles atteinte lors de la subdivision — le résultat peut être plus grossier que la longueur d'arête demandée.",
   "warnings.preserveOverBudget": "⚠ Les surfaces non texturées dépassent à elles seules la limite de triangles — elles ont été préservées, l'export dépasse donc la limite.",
   "warnings.softwareRendering": "⚠ La 3D est calculée par le processeur — l'accélération matérielle est désactivée ou indisponible dans ce navigateur, l'affichage sera donc lent. Activez « Utiliser l'accélération graphique si disponible » dans les paramètres du navigateur, puis redémarrez-le ; chrome://gpu devrait alors indiquer WebGL comme « Hardware accelerated ». Sur les ordinateurs portables à plusieurs GPU, réglez le navigateur sur « Performances élevées » dans les paramètres graphiques du système.",
+  "warnings.canvasReadback": "⚠ Ce navigateur bloque la lecture des données d’image d’un canvas (une protection contre le fingerprinting, comme dans Firefox avec resistFingerprinting, LibreWolf ou Tor Browser). L’aperçu est correct, mais une texture exportée ou appliquée ressortirait sous forme de bruit aléatoire. Autorisez l’accès au canvas pour ce site (icône canvas dans la barre d’adresse) et rechargez la page, ou utilisez un autre navigateur.",
   "ui.exportStl": "Exporter STL",
   "ui.export3mf": "Exporter 3MF",
   "tooltips.exportStl": "Largement compatible avec tous les trancheurs",

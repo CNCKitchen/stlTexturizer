@@ -1778,8 +1778,8 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 
 .mesh-diagnostics.hidden { display: none; }
 
-/* Software-WebGL notice (#75) */
-.gpu-warning {
+/* Viewport notices: software WebGL (#75), blocked canvas readback (#161) */
+.viewport-warnings {
   position: absolute;
   top: 14px;
   left: 50%;
@@ -1787,6 +1787,12 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   z-index: 25;
   width: max-content;
   max-width: min(560px, calc(100% - 28px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.gpu-warning {
+  position: relative;
   border-radius: var(--radius);
   padding: 10px 30px 10px 14px;
   font-size: 12px;

@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ 細分化中に三角形の安全制限に達しました — 結果は要求されたエッジ長よりも粗くなる可能性があります。",
   "warnings.preserveOverBudget": "⚠ テクスチャなし面だけで三角形数の上限を超えています — これらは保持されたため、エクスポートは上限を超えています。",
   "warnings.softwareRendering": "⚠ 3D が CPU で描画されています — このブラウザではハードウェア アクセラレーションがオフか利用できないため、表示が遅くなります。ブラウザの設定で「グラフィック アクセラレーションが使用可能な場合は使用する」をオンにして再起動してください。chrome://gpu で WebGL が「Hardware accelerated」と表示されれば有効です。複数の GPU を搭載したノート PC では、OS のグラフィック設定でブラウザを「高パフォーマンス」に設定してください。",
+  "warnings.canvasReadback": "⚠ このブラウザーは canvas からの画像データの読み取りをブロックしています（フィンガープリント対策。resistFingerprinting を有効にした Firefox、LibreWolf、Tor Browser など）。プレビューは正しく見えますが、エクスポートやベイクしたテクスチャはランダムなノイズになります。このサイトに canvas へのアクセスを許可して（アドレスバーの canvas アイコン）ページを再読み込みするか、別のブラウザーを使用してください。",
   "ui.exportStl": "STLをエクスポート",
   "ui.export3mf": "3MFをエクスポート",
   "tooltips.exportStl": "すべてのスライサーと広く互換性があります",

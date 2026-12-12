@@ -17,7 +17,7 @@ import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
 import { computeSmartResolution } from './smartResolution.js';
 import { REF_TEXTURE_SIZE } from './textureAnalysis.js';
-import { loadFullPreset, loadCustomTexture, IMAGE_PRESETS }  from './presetTextures.js';
+import { loadFullPreset, loadCustomTexture, IMAGE_PRESETS, canvasReadbackWorks }  from './presetTextures.js';
 import { initTextureGallery } from './textureGallery.js';
 import { getCustomTextureFile } from './customTextures.js';
 import { initSidebarToggle } from './sidebarToggle.js';
@@ -1086,6 +1086,16 @@ if (isSoftwareRendering()) {
     gpuWarning.classList.add('hidden');
   });
 }
+
+// With canvas readback blocked the preview is right but the export is noise —
+// say so up front, and again when an export or bake is refused (#161).
+function showReadbackWarning() {
+  document.getElementById('readback-warning').classList.remove('hidden');
+}
+document.getElementById('readback-warning-dismiss').addEventListener('click', () => {
+  document.getElementById('readback-warning').classList.add('hidden');
+});
+if (!canvasReadbackWorks()) showReadbackWarning();
 
 // Apply saved theme to 3D viewport on startup
 setViewerTheme(document.documentElement.getAttribute('data-theme') === 'light');
@@ -5564,6 +5574,7 @@ function _restoreOriginalPose(positions, normals = null) {
 
 async function handleExport(format = 'stl') {
   if (!currentGeometry || !_hasTexturedLayer() || isExporting || isBaking) return;
+  if (!canvasReadbackWorks()) { showReadbackWarning(); alert(t('warnings.canvasReadback')); return; }
   const myToken = ++exportToken;
   isExporting = true;
   exportBtn.classList.add('busy');
@@ -6111,6 +6122,7 @@ function setBakeProgress(fraction, label) {
 // mesh's triangle indices. Final decimation still happens on Export.
 async function bakeTextures() {
   if (!currentGeometry || !_hasTexturedLayer() || isBaking || isExporting) return;
+  if (!canvasReadbackWorks()) { showReadbackWarning(); alert(t('warnings.canvasReadback')); return; }
   isBaking = true;
   bakeBtn.classList.add('busy');
   bakeBtn.disabled = true;

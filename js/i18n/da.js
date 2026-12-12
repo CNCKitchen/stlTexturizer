@@ -245,6 +245,7 @@ export default {
   "warnings.safetyCapHit": "⚠ Trekantsikkerhedsgrænse ramt under underopdeling — resultatet kan stadig være grovere end den ønskede kantlængde.",
   "warnings.preserveOverBudget": "⚠ De uteksturerede overflader overskrider alene trekantsgrænsen — de blev bevaret, så eksporten er over grænsen.",
   "warnings.softwareRendering": "⚠ 3D bliver beregnet på CPU'en — hardwareacceleration er slået fra eller ikke tilgængelig i denne browser, så visningen bliver langsom. Slå »Brug grafikacceleration, når det er muligt« til i browserens indstillinger, og genstart den; chrome://gpu bør derefter vise WebGL som »Hardware accelerated«. På bærbare med flere GPU'er skal browseren sættes til »Høj ydeevne« i operativsystemets grafikindstillinger.",
+  "warnings.canvasReadback": "⚠ Denne browser blokerer læsning af billeddata fra et canvas (en beskyttelse mod fingerprinting, f.eks. Firefox med resistFingerprinting, LibreWolf eller Tor Browser). Forhåndsvisningen ser rigtig ud, men en eksporteret eller bagt tekstur ville blive til tilfældig støj. Tillad canvas-adgang for dette websted (canvas-ikonet i adresselinjen) og genindlæs siden, eller brug en anden browser.",
   "ui.exportStl": "Eksportér STL",
   "ui.export3mf": "Eksportér 3MF",
   "tooltips.exportStl": "Bredt kompatibel med alle slicere",
