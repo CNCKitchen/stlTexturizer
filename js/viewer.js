@@ -502,20 +502,36 @@ export function initViewer(canvas) {
   renderer.domElement.addEventListener('touchstart', _blockMultiTouch, { passive: false });
   renderer.domElement.addEventListener('touchmove',  _blockMultiTouch, { passive: false });
 
-  // Cursor-centric zoom: zoom toward the mouse pointer instead of screen centre
+  // Cursor-centric zoom: zoom toward the mouse pointer instead of screen centre.
+  // The step follows the wheel delta: one classic notch (100 px) is 10 %. A
+  // fixed step per event made high-resolution wheels, which send many small
+  // events per notch, and trackpads zoom several steps at once (#164).
+  let _lastWheelZoom = -Infinity;
   renderer.domElement.addEventListener('wheel', (e) => {
     e.preventDefault();
     // The 3Dconnexion driver can emulate wheel events while the puck is pushed;
     // zooming toward the idle cursor on top of the puck's own motion makes the
     // view jump. Never true without a SpaceMouse (the timestamp stays 0).
     if (performance.now() - _spaceMouse.lastActive < 100) return;
+    // Delta in pixels: lines (Firefox: 3 per notch) and pages scaled to match.
+    let dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 100 : e.deltaY;
+    if (e.ctrlKey) dy *= 10;   // trackpad pinch arrives as ctrl+wheel with small deltas
+    if (!dy) return;   // sideways scroll
+    let notches = Math.min(3, Math.abs(dy) / 100);
+    // macOS reports only a few pixels for a single slow notch of a classic
+    // wheel. The first event after a pause gets at least half a notch, so one
+    // click still zooms visibly; the rest of a burst stays proportional.
+    const now = performance.now();
+    if (!e.ctrlKey && now - _lastWheelZoom > 150) notches = Math.max(notches, 0.5);
+    _lastWheelZoom = now;
+    const factor = Math.pow(1.1, dy > 0 ? -notches : notches);   // > 1 zooms in
+
     const rect = renderer.domElement.getBoundingClientRect();
     const ndcX =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
     const ndcY = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
 
     if (_isPerspective) {
       // Perspective: dolly camera toward/away from point under cursor
-      const factor = e.deltaY > 0 ? 0.9 : 1.1;
       _tmpV1.set(ndcX, ndcY, 0.5).unproject(camera);
       _tmpV1.sub(camera.position).normalize();
       const dist = camera.position.distanceTo(controls.target);
@@ -526,7 +542,6 @@ export function initViewer(canvas) {
     } else {
       // Orthographic: cursor-centric zoom via frustum zoom
       _tmpV1.set(ndcX, ndcY, 0).unproject(camera);
-      const factor = e.deltaY > 0 ? 1 / 1.1 : 1.1;
       camera.zoom = Math.max(0.05, Math.min(200, camera.zoom * factor));
       camera.updateProjectionMatrix();
       _tmpV2.set(ndcX, ndcY, 0).unproject(camera);
