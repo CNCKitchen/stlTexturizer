@@ -2052,6 +2052,27 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 /* Hide utility (used by JS to show/hide exclusion sub-rows) */
 .form-row.hidden { display: none; }
 
+/* 3MF face-colour selection (By Surface) */
+.excl-color-row { align-items: center; }
+
+.excl-color-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.excl-color-select option {
+  background: var(--surface2);
+  color: var(--text);
+}
+
+.excl-color-swatch {
+  flex: 0 0 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: transparent;
+}
+
 #harvest-tol-row.disabled,
 #smooth-bottom-row.disabled {
   opacity: 0.45;

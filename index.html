@@ -578,6 +578,17 @@
           <input type="number" class="val" id="excl-threshold-val" value="20" min="0" max="180" step="1" />
         </div>
 
+        <!-- 3MF face colours (shown only when the loaded model has usable colours) -->
+        <div id="excl-color-row" class="form-row excl-color-row hidden">
+          <label for="excl-color-select" data-i18n="excl.colorLabel" data-i18n-title="excl.colorLabelTitle"
+            title="Colours read from the 3MF file's material palette.">Colour</label>
+          <select id="excl-color-select" class="excl-color-select"></select>
+          <span id="excl-color-swatch" class="excl-color-swatch"></span>
+          <button id="excl-color-add-btn" class="excl-clear-btn"
+            data-i18n="excl.colorAdd" data-i18n-title="excl.colorAddTitle"
+            title="Add every face carrying the selected colour to the current selection">Add Colored Faces</button>
+        </div>
+
         <!-- Footer: count + clear -->
         <div class="excl-footer">
           <span id="excl-count" class="excl-count">0 faces masked</span>

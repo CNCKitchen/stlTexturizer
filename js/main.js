@@ -31,6 +31,7 @@ import { buildAdjacency, bucketFill,
          buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js';
 import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
 import { PaintTree } from './paintTree.js';
+import { usedColorIndices, countColors, facesOfColors } from './faceColors.js';
 import { runFastDiagnostics, runExpensiveDiagnostics,
          getEdgePositions } from './meshValidation.js';
 import { t, tHtml, initLang, setLang, getLang, applyTranslations, TRANSLATIONS } from './i18n.js';
@@ -92,6 +93,7 @@ let brushHardness      = 0.5;         // circle brush: 1 = hard, leaf-exact; < 1
 let brushPrecision     = true;        // circle brush: true = Precision (refines under the stroke), false = Standard (whole triangles)
 let bucketThreshold    = 20;
 let isPainting         = false;
+let currentFaceColors    = null;          // 3MF basematerials colours of the loaded mesh, or null
 let selectionMode      = false;       // false = exclude painted faces; true = include only painted faces
 let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
@@ -483,6 +485,10 @@ const exclModeExcludeBtn  = document.getElementById('excl-mode-exclude');
 const exclModeIncludeBtn  = document.getElementById('excl-mode-include');
 const exclSectionHeading  = document.getElementById('excl-section-heading');
 const exclHint            = document.getElementById('excl-hint');
+const exclColorRow        = document.getElementById('excl-color-row');
+const exclColorSelect     = document.getElementById('excl-color-select');
+const exclColorAddBtn     = document.getElementById('excl-color-add-btn');
+const exclColorSwatch     = document.getElementById('excl-color-swatch');
 
 // ── Texture layer strip DOM refs ──────────────────────────────────────────────
 const layerList   = document.getElementById('layer-list');
@@ -2035,6 +2041,12 @@ function wireEvents() {
     refreshExclusionOverlay();
   });
 
+  // 3MF colour selection: the dropdown lists the colours the loaded model
+  // actually uses; the button adds every face of the chosen colour to the
+  // active layer without touching what is already painted.
+  exclColorSelect.addEventListener('change', _updateColorSwatch);
+  exclColorAddBtn.addEventListener('click', _addSelectedColorFaces);
+
   // Clicking a mask-mode button pre-selects the fill tool so painting can
   // start without an extra click (an already-active brush is kept). Only the
   // buttons do this — programmatic setSelectionMode() calls (project load,
@@ -2423,6 +2435,10 @@ function _createPaintTree(adjData) {
   });
   for (const L of layers) paintTree.addLayer(L.id);
   _dropPaintGeometry();
+  // The new geometry carries its own 3MF palette (or none): refresh the
+  // colour-selection row so it can never offer faces from the previous mesh.
+  currentFaceColors = currentGeometry.userData ? currentGeometry.userData.faceColors : null;
+  _updateFaceColorRow();
 }
 
 /**
@@ -3931,6 +3947,79 @@ function refreshExclusionOverlay() {
   // an attribute update.
   _refreshPaintGeometry();
   updateFaceMask(_displayGeometry());
+}
+
+// --- 3MF face colours ---------------------------------------------------------
+// The 3MF loader stores one palette index per base triangle in
+// currentGeometry.userData.faceColors; currentFaceColors mirrors it so the
+// By Surface panel can offer one option per colour the mesh really uses.
+
+/** Fill the colour dropdown and swatch for the current mesh. */
+function _updateFaceColorRow() {
+  const hide = () => {
+    currentFaceColors = null;
+    exclColorSelect.innerHTML = '';
+    exclColorSwatch.style.background = '';
+    exclColorRow.classList.add('hidden');
+  };
+  const fc = currentFaceColors;
+  if (!fc || !fc.perFace || !fc.palette || !fc.colorCount) { hide(); return; }
+  const counts = countColors(fc.perFace, fc.colorCount);
+  const used = usedColorIndices(fc.perFace, fc.colorCount);
+  if (!used.length) { hide(); return; }
+
+  const frag = document.createDocumentFragment();
+  for (const c of used) {
+    const opt = document.createElement('option');
+    opt.value = String(c);
+    opt.textContent = _faceColorHex(c) + ' - ' +
+                     t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
+    frag.appendChild(opt);
+  }
+  exclColorSelect.innerHTML = '';
+  exclColorSelect.appendChild(frag);
+  exclColorRow.classList.remove('hidden');
+  _updateColorSwatch();
+}
+
+/** '#RRGGBB' for one palette entry (RGB floats, 0-255). */
+function _faceColorHex(idx) {
+  const fc = currentFaceColors;
+  const p = idx * 3;
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return ('#' + part(fc.palette[p]) + part(fc.palette[p + 1]) + part(fc.palette[p + 2])).toUpperCase();
+}
+
+/** Paint the swatch with the colour currently selected in the dropdown. */
+function _updateColorSwatch() {
+  const fc = currentFaceColors;
+  const c = parseInt(exclColorSelect.value, 10);
+  if (!fc || !Number.isInteger(c) || c < 0 || c >= fc.colorCount) {
+    exclColorSwatch.style.background = '';
+    return;
+  }
+  const p = c * 3;
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  exclColorSwatch.style.background =
+    'rgb(' + part(fc.palette[p]) + ', ' + part(fc.palette[p + 1]) + ', ' + part(fc.palette[p + 2]) + ')';
+}
+
+/**
+ * Add every face carrying the selected 3MF colour to the active layer.
+ * Additive by design: the layer keeps whatever is already painted.
+ */
+function _addSelectedColorFaces() {
+  const fc = currentFaceColors;
+  if (!paintTree || !fc || !fc.perFace) return;
+  const c = parseInt(exclColorSelect.value, 10);
+  if (!Number.isInteger(c) || c < 0 || c >= fc.colorCount) return;
+  const faces = facesOfColors(fc.perFace, [c]);
+  if (!faces.length) return;
+  paintTree.paintFaces(_activeSlot(), faces, false);
+  maskModeChosen = true;
+  updateMaskModeButtons();
+  refreshExclusionOverlay();
+  updatePreview();
 }
 
 function updateBrushCursor(e) {
