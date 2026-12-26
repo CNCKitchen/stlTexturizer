@@ -2043,6 +2043,14 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
+
+/* The colour apply button reuses .excl-clear-btn's footprint, but adding
+   faces is not a destructive action: it gets the accent treatment instead of
+   the danger red. */
+#excl-color-add-btn:hover {
+  border-color: var(--accent-hover);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
+}
 .excl-clear-btn:hover {
   border-color: var(--danger);
   color: var(--danger);
@@ -2053,26 +2061,82 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 .form-row.hidden { display: none; }
 
 /* 3MF face-colour selection (By Surface) */
-.excl-color-row { align-items: center; }
+.excl-color-row { align-items: center; flex-wrap: wrap; }
 
-.excl-color-select {
-  flex: 1;
+/* A small custom dropdown: the button shows the selected colour plus its face
+   count, and the menu lists one "[colour box] N faces" row per palette entry. */
+.excl-color-picker {
+  position: relative;
+  flex: 1 1 140px;
   min-width: 0;
 }
 
-.excl-color-select option {
+.excl-color-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
   background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s;
 }
 
-.excl-color-swatch {
-  flex: 0 0 16px;
-  height: 16px;
+.excl-color-toggle:hover { border-color: var(--accent); }
+
+.excl-color-swatch,
+.excl-color-item-swatch {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
   border: 1px solid var(--border);
-  border-radius: 3px;
+  border-radius: 2px;
   background: transparent;
 }
 
+.excl-color-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.excl-color-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  width: max-content;
+  min-width: 200px;
+  max-width: 90vw;
+  z-index: 30;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* The menu is not a .form-row, so the generic hide utility does not reach it. */
+.excl-color-menu.hidden { display: none; }
+
+.excl-color-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.excl-color-item:hover { background: var(--surface2); }
 #harvest-tol-row.disabled,
 #smooth-bottom-row.disabled {
   opacity: 0.45;

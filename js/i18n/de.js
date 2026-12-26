@@ -163,7 +163,11 @@ export default {
   "excl.colorLabelTitle": "Farben aus der Materialpalette der 3MF-Datei.",
   "excl.colorAdd": "Farbflaechen zur Auswahl hinzufuegen",
   "excl.colorAddTitle": "Fuegt jeder Flaeche der gewaehlten Farbe die aktuelle Auswahl hinzu.",
-  "excl.colorFaceCount": "{n} Flaeche(n)"
+  "excl.colorFaceCount": "{n} Flaeche(n)",
+  "excl.toolColor": "Farbe",
+  "excl.toolColorTitle": "Farbe: waehle eine 3MF-Flachenfarbe und uebertrage alle Flachen mit ihr auf die Auswahl",
+  "excl.colorRemove": "Gefaerbte Flachen entfernen",
+  "excl.colorRemoveTitle": "Entfernt alle Flachen mit der gewaehlten Farbe aus der aktuellen Auswahl",
   "ui.clearAll": "Alles löschen",
   "excl.initExcluded": "0 Flächen maskiert",
   "excl.faceExcluded": "{n} Fläche maskiert",

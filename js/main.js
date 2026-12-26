@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWireframe,
          getControls, getCamera, getCurrentMesh,
-         setExclusionOverlay, setHoverPreview, setViewerTheme,
+         setExclusionOverlay, setFaceColorOverlay, setHoverPreview, setViewerTheme,
          setProjection, requestRender,
          clearDiagOverlays, setDiagEdges, addDiagFaces,
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
@@ -31,7 +31,7 @@ import { buildAdjacency, bucketFill,
          buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js';
 import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
 import { PaintTree } from './paintTree.js';
-import { usedColorIndices, countColors, facesOfColors } from './faceColors.js';
+import { usedColorIndices, countColors, facesOfColors, cornerColors } from './faceColors.js';
 import { runFastDiagnostics, runExpensiveDiagnostics,
          getEdgePositions } from './meshValidation.js';
 import { t, tHtml, initLang, setLang, getLang, applyTranslations, TRANSLATIONS } from './i18n.js';
@@ -94,6 +94,12 @@ let brushPrecision     = true;        // circle brush: true = Precision (refines
 let bucketThreshold    = 20;
 let isPainting         = false;
 let currentFaceColors    = null;          // 3MF basematerials colours of the loaded mesh, or null
+let _faceColorOverlayGeo = null;         // dim overlay geometry carrying those colours
+let _faceColorOverlayVerts = -1;         // vertex count it was built for
+let _selectedColorIdx = -1;               // palette index the button shows
+let _hoveredColorIdx = -1;                // palette index emphasised while hovering
+let _colorMenuOpen = false;               // whether the colour menu is open
+let colorTabActive = false;               // whether the Colour tab is open
 let selectionMode      = false;       // false = exclude painted faces; true = include only painted faces
 let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
@@ -486,9 +492,13 @@ const exclModeIncludeBtn  = document.getElementById('excl-mode-include');
 const exclSectionHeading  = document.getElementById('excl-section-heading');
 const exclHint            = document.getElementById('excl-hint');
 const exclColorRow        = document.getElementById('excl-color-row');
-const exclColorSelect     = document.getElementById('excl-color-select');
-const exclColorAddBtn     = document.getElementById('excl-color-add-btn');
+const exclColorPicker     = document.getElementById('excl-color-picker');
+const exclColorToggle     = document.getElementById('excl-color-toggle');
 const exclColorSwatch     = document.getElementById('excl-color-swatch');
+const exclColorValue      = document.getElementById('excl-color-value');
+const exclColorMenu       = document.getElementById('excl-color-menu');
+const exclColorAddBtn     = document.getElementById('excl-color-add-btn');
+const exclColorBtn        = document.getElementById('excl-color-btn');
 
 // ── Texture layer strip DOM refs ──────────────────────────────────────────────
 const layerList   = document.getElementById('layer-list');
@@ -2044,8 +2054,13 @@ function wireEvents() {
   // 3MF colour selection: the dropdown lists the colours the loaded model
   // actually uses; the button adds every face of the chosen colour to the
   // active layer without touching what is already painted.
-  exclColorSelect.addEventListener('change', _updateColorSwatch);
+  exclColorToggle.addEventListener('click', (e) => { e.stopPropagation(); _toggleColorMenu(); });
+  document.addEventListener('click', (e) => {
+    // Clicking anywhere outside the picker closes the menu.
+    if (_colorMenuOpen && !exclColorPicker.contains(e.target)) _closeColorMenu();
+  });
   exclColorAddBtn.addEventListener('click', _addSelectedColorFaces);
+  exclColorBtn.addEventListener('click', () => setColorTab(!colorTabActive));
 
   // Clicking a mask-mode button pre-selects the fill tool so painting can
   // start without an extra click (an already-active brush is kept). Only the
@@ -2056,14 +2071,18 @@ function wireEvents() {
     maskModeChosen = true;
     setSelectionMode(false);   // early-returns if already exclude…
     updateMaskModeButtons();   // …so refresh the highlight explicitly
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    // The Colour tab is a selection helper: switching modes must neither
+    // close it nor drop in a paint tool.
+    if (!colorTabActive && !exclusionTool) setExclusionTool(tool || 'bucket');
   });
   exclModeIncludeBtn.addEventListener('click', () => {
     const tool = exclusionTool;
     maskModeChosen = true;
     setSelectionMode(true);
     updateMaskModeButtons();
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    // The Colour tab is a selection helper: switching modes must neither
+    // close it nor drop in a paint tool.
+    if (!colorTabActive && !exclusionTool) setExclusionTool(tool || 'bucket');
   });
 
   // ── Canvas mouse events for exclusion painting ────────────────────────────
@@ -2266,6 +2285,7 @@ function setSelectionMode(include, { clear = true } = {}) {
 // — Exclude is still the effective default internally, but the user should
 // deliberately pick a mode (or a tool) before it lights up.
 function updateMaskModeButtons() {
+  _updateColorAddButton();
   const excludeOn = maskModeChosen && !selectionMode;
   const includeOn = maskModeChosen && selectionMode;
   exclModeExcludeBtn.classList.toggle('active', excludeOn);
@@ -2276,6 +2296,18 @@ function updateMaskModeButtons() {
 
 function setExclusionTool(tool) {
   // Clicking the active tool toggles it off; passing null always deactivates
+  // The Colour tab is a selection helper, not a paint tool: switching to a
+  // brush or a fill closes it.
+  if (tool && colorTabActive) {
+    colorTabActive = false;
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
+    // Clear the palette tint and any highlight directly, without
+    // depending on the row's own bookkeeping to do it.
+    setFaceColorOverlay('tint', null);
+    setHoverPreview(null);
+    _updateFaceColorRow();
+  }
   exclusionTool = (exclusionTool === tool) ? null : tool;
   setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive);
 
@@ -2439,6 +2471,7 @@ function _createPaintTree(adjData) {
   // colour-selection row so it can never offer faces from the previous mesh.
   currentFaceColors = currentGeometry.userData ? currentGeometry.userData.faceColors : null;
   _updateFaceColorRow();
+  _refreshFaceColorOverlay();
 }
 
 /**
@@ -3726,6 +3759,12 @@ function handlePlaceOnFaceClick(e) {
   isPainting        = false;
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
+  if (colorTabActive) {
+    colorTabActive = false;
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
+    exclColorRow.classList.add('hidden');
+  }
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');
@@ -3933,34 +3972,100 @@ function refreshExclusionOverlay() {
 
   _falloffDirty = true;
 
-  // Never show the flat-coloured MeshLambertMaterial overlay — the custom
+  // Never show the flat-coloured MeshLambertMaterial overlay - the custom
   // shader handles mask visualisation with smooth, view-dependent shading.
   setExclusionOverlay(null);
   const { faces: n, softVertices } = paintTree.countPainted(_activeSlot());
   let countText = selectionMode
     ? t(n === 1 ? 'excl.faceSelected' : 'excl.facesSelected', { n: n.toLocaleString() })
     : t(n === 1 ? 'excl.faceExcluded' : 'excl.facesExcluded', { n: n.toLocaleString() });
-  if (softVertices > 0) countText += ' · ' + t('excl.softVertices', { n: softVertices.toLocaleString() });
+  if (softVertices > 0) countText += '\u00b7' + t('excl.softVertices', { n: softVertices.toLocaleString() });
   exclCount.textContent = countText;
 
   // A split or merge changes the mesh the viewer shows; the paint itself is
   // an attribute update.
   _refreshPaintGeometry();
   updateFaceMask(_displayGeometry());
+
+  // The tint's strength follows the paint state, so it has to be re-evaluated
+  // whenever the mask changes.
+  _refreshFaceColorOverlay();
 }
 
 // --- 3MF face colours ---------------------------------------------------------
 // The 3MF loader stores one palette index per base triangle in
 // currentGeometry.userData.faceColors; currentFaceColors mirrors it so the
-// By Surface panel can offer one option per colour the mesh really uses.
+// "Colour" tab can offer one entry per colour the mesh really uses.
 
-/** Fill the colour dropdown and swatch for the current mesh. */
+/** Does the current mesh carry usable 3MF colours? */
+function _hasFaceColors() {
+  const fc = currentFaceColors;
+  return !!(fc && fc.perFace && fc.palette && fc.colorCount &&
+            usedColorIndices(fc.perFace, fc.colorCount).length);
+}
+
+/**
+ * Open or close the "Colour" tab. It is a selection helper, not a paint
+ * tool, so it takes over from the brush, the fill and the other modes, and
+ * the viewport tints the model with its palette at full strength while it
+ * is open.
+ */
+function setColorTab(on) {
+  const next = !!(on && _hasFaceColors());
+  if (colorTabActive === next) { _updateFaceColorRow(); return; }
+  colorTabActive = next;
+  if (colorTabActive) {
+    if (exclusionTool) setExclusionTool(null);
+    if (placeOnFaceActive) togglePlaceOnFace(false);
+    if (rotateActive) toggleRotateMode(false);
+    if (stampPlaceActive) toggleStampPlace(false);
+  }
+  exclColorBtn.classList.toggle('active', colorTabActive);
+  exclColorBtn.setAttribute('aria-pressed', String(colorTabActive));
+  setSectionHandlesLocked(colorTabActive || !!exclusionTool || placeOnFaceActive);
+  canvas.style.cursor = '';
+  _closeColorMenu();
+  if (!colorTabActive) {
+    // Defensive: leaving the tab must never leave a tint or a highlight
+    // behind, whatever the row's own bookkeeping does.
+    setFaceColorOverlay('tint', null);
+    setHoverPreview(null);
+  }
+  _updateFaceColorRow();
+  requestRender();
+}
+
+/** "Add" vs "Remove Colored Faces" follows the active masking mode. */
+function _updateColorAddButton() {
+  // Exclude marks what should *not* be textured, so applying a colour there
+  // removes those faces from the texture; Include Only is the opposite.
+  const remove = !selectionMode;
+  const key = remove ? 'excl.colorRemove' : 'excl.colorAdd';
+  const titleKey = remove ? 'excl.colorRemoveTitle' : 'excl.colorAddTitle';
+  exclColorAddBtn.textContent = t(key);
+  exclColorAddBtn.title = t(titleKey);
+  exclColorAddBtn.dataset.i18n = key;
+  exclColorAddBtn.dataset.i18nTitle = titleKey;
+}
+
+/** Fill the colour picker and its menu for the current mesh. */
 function _updateFaceColorRow() {
   const hide = () => {
     currentFaceColors = null;
-    exclColorSelect.innerHTML = '';
+    colorTabActive = false;
+    _selectedColorIdx = -1;
+    _hoveredColorIdx = -1;
+    _colorMenuOpen = false;
+    exclColorMenu.classList.add('hidden');
+    exclColorMenu.innerHTML = '';
     exclColorSwatch.style.background = '';
+    exclColorValue.textContent = '';
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
     exclColorRow.classList.add('hidden');
+    _faceColorOverlayGeo = null;
+    _faceColorOverlayVerts = -1;
+    setHoverPreview(null);
   };
   const fc = currentFaceColors;
   if (!fc || !fc.perFace || !fc.palette || !fc.colorCount) { hide(); return; }
@@ -3970,16 +4075,36 @@ function _updateFaceColorRow() {
 
   const frag = document.createDocumentFragment();
   for (const c of used) {
-    const opt = document.createElement('option');
-    opt.value = String(c);
-    opt.textContent = _faceColorHex(c) + ' - ' +
-                     t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
-    frag.appendChild(opt);
+    const item = document.createElement('div');
+    item.className = 'excl-color-item';
+    item.title = _faceColorHex(c);
+    const swatch = document.createElement('span');
+    swatch.className = 'excl-color-item-swatch';
+    swatch.style.background = _faceColorRGB(c);
+    const label = document.createElement('span');
+    label.className = 'excl-color-item-text';
+    label.textContent = t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
+    item.appendChild(swatch);
+    item.appendChild(label);
+    item.addEventListener('click', () => _selectFaceColor(c));
+    item.addEventListener('mouseenter', () => _previewFaceColor(c));
+    item.addEventListener('mouseleave', () => _previewFaceColor(-1));
+    frag.appendChild(item);
   }
-  exclColorSelect.innerHTML = '';
-  exclColorSelect.appendChild(frag);
-  exclColorRow.classList.remove('hidden');
-  _updateColorSwatch();
+  exclColorMenu.innerHTML = '';
+  exclColorMenu.appendChild(frag);
+
+  if (!colorTabActive) {
+    _selectedColorIdx = -1;
+    _hoveredColorIdx = -1;
+    _colorMenuOpen = false;
+    exclColorMenu.classList.add('hidden');
+    exclColorSwatch.style.background = '';
+    exclColorValue.textContent = '';
+  }
+  exclColorRow.classList.toggle('hidden', !colorTabActive);
+  _updateColorAddButton();
+  _refreshFaceColorOverlay();
 }
 
 /** '#RRGGBB' for one palette entry (RGB floats, 0-255). */
@@ -3990,29 +4115,136 @@ function _faceColorHex(idx) {
   return ('#' + part(fc.palette[p]) + part(fc.palette[p + 1]) + part(fc.palette[p + 2])).toUpperCase();
 }
 
-/** Paint the swatch with the colour currently selected in the dropdown. */
-function _updateColorSwatch() {
+/** 'rgb(r, g, b)' for one palette entry (RGB floats, 0-255). */
+function _faceColorRGB(idx) {
   const fc = currentFaceColors;
-  const c = parseInt(exclColorSelect.value, 10);
-  if (!fc || !Number.isInteger(c) || c < 0 || c >= fc.colorCount) {
-    exclColorSwatch.style.background = '';
-    return;
-  }
-  const p = c * 3;
+  const p = idx * 3;
   const part = (v) => Math.max(0, Math.min(255, Math.round(v)));
-  exclColorSwatch.style.background =
-    'rgb(' + part(fc.palette[p]) + ', ' + part(fc.palette[p + 1]) + ', ' + part(fc.palette[p + 2]) + ')';
+  return 'rgb(' + part(fc.palette[p]) + ', ' + part(fc.palette[p + 1]) + ', ' + part(fc.palette[p + 2]) + ')';
+}
+
+/** Close the colour menu and clear any hover highlight. */
+function _closeColorMenu() {
+  _colorMenuOpen = false;
+  exclColorMenu.classList.add('hidden');
+  _previewFaceColor(-1);
+}
+
+/** Open or close the colour menu. */
+function _toggleColorMenu() {
+  _colorMenuOpen = !_colorMenuOpen;
+  exclColorMenu.classList.toggle('hidden', !_colorMenuOpen);
+  if (!_colorMenuOpen) _previewFaceColor(-1);
+}
+
+/** Make one palette entry the current selection. */
+function _selectFaceColor(c) {
+  _selectedColorIdx = c;
+  _colorMenuOpen = false;
+  exclColorMenu.classList.add('hidden');
+  const fc = currentFaceColors;
+  exclColorSwatch.style.background = _faceColorRGB(c);
+  const counts = countColors(fc.perFace, fc.colorCount);
+  exclColorValue.textContent =
+    t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
+  _previewFaceColor(-1);
 }
 
 /**
- * Add every face carrying the selected 3MF colour to the active layer.
+ * A highlight colour that is easy to tell apart from the face colour it
+ * marks. Pushing the hue away from the face's own luminance - toward white
+ * for dark faces, toward black for light ones - keeps the hue recognisable
+ * while guaranteeing the highlight reads as a change even when the palette
+ * colour is pale or dark.
+ */
+function _highlightColor(r, g, b) {
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;   // ITU-R BT.709, 0-255
+  const k = 0.7;
+  if (lum < 128) {
+    r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k;
+  } else {
+    r *= (1 - k); g *= (1 - k); b *= (1 - k);
+  }
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return (part(r) << 16) | (part(g) << 8) | part(b);
+}
+
+/**
+ * Highlight one colour's faces in the viewport, using the same overlay the
+ * fill tool previews with, so the highlight never depends on blend order.
+ */
+function _previewFaceColor(c) {
+  if (_hoveredColorIdx === c) return;
+  _hoveredColorIdx = c;
+  if (c < 0 || !currentGeometry || !currentFaceColors) {
+    setHoverPreview(null);
+    requestRender();
+    return;
+  }
+  const faces = facesOfColors(currentFaceColors.perFace, [c]);
+  if (!faces.length) {
+    setHoverPreview(null);
+    requestRender();
+    return;
+  }
+  const fc = currentFaceColors;
+  const p = c * 3;
+  setHoverPreview(
+    buildExclusionOverlayGeo(currentGeometry, new Set(faces)),
+    _highlightColor(fc.palette[p], fc.palette[p + 1], fc.palette[p + 2])
+  );
+  requestRender();
+}
+
+/**
+ * Tint the viewport with the palette while the Colour tab is open, at full
+ * strength so the model's own colours read clearly. Cleared otherwise, and
+ * whenever a displaced preview is on screen.
+ */
+function _refreshFaceColorOverlay() {
+  const fc = currentFaceColors;
+  const pos = currentGeometry ? currentGeometry.attributes.position : null;
+  const displaced = settings.useDisplacement && !!dispPreviewGeometry;
+  const want = !!(fc && pos && pos.count === fc.perFace.length * 3 &&
+                  !displaced && colorTabActive);
+  if (want) {
+    if (!_faceColorOverlayGeo || _faceColorOverlayVerts !== pos.count) {
+      if (_faceColorOverlayGeo) { _faceColorOverlayGeo.dispose(); _faceColorOverlayGeo = null; }
+      const corners = cornerColors(fc.perFace, fc.palette, fc.colorCount);
+      const rgb = new Float32Array(corners.length);
+      for (let i = 0; i < corners.length; i++) rgb[i] = corners[i] / 255;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos.array.slice(), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      _faceColorOverlayGeo = geo;
+      _faceColorOverlayVerts = pos.count;
+    }
+    // The mask is drawn by the mesh's own shader, so an opaque tint would
+    // hide it: fade back as soon as the active layer carries any paint.
+    let painted = false;
+    if (paintTree) {
+      try { painted = !!paintTree.hasPaint(_activeSlot()); } catch (e) { painted = false; }
+    }
+    setFaceColorOverlay('tint', _faceColorOverlayGeo, painted ? 0.35 : 1.0);
+  } else {
+    if (_faceColorOverlayGeo) {
+      _faceColorOverlayGeo.dispose();
+      _faceColorOverlayGeo = null;
+      _faceColorOverlayVerts = -1;
+    }
+    setFaceColorOverlay('tint', null);
+  }
+}
+
+/**
+ * Apply every face carrying the selected 3MF colour to the active layer.
  * Additive by design: the layer keeps whatever is already painted.
  */
 function _addSelectedColorFaces() {
   const fc = currentFaceColors;
   if (!paintTree || !fc || !fc.perFace) return;
-  const c = parseInt(exclColorSelect.value, 10);
-  if (!Number.isInteger(c) || c < 0 || c >= fc.colorCount) return;
+  const c = _selectedColorIdx;
+  if (c < 0 || c >= fc.colorCount) return;
   const faces = facesOfColors(fc.perFace, [c]);
   if (!faces.length) return;
   paintTree.paintFaces(_activeSlot(), faces, false);
@@ -4020,8 +4252,12 @@ function _addSelectedColorFaces() {
   updateMaskModeButtons();
   refreshExclusionOverlay();
   updatePreview();
-}
 
+  // Immediate confirmation in the viewport: mark the faces that were just
+  // applied with the same overlay the fill tool previews with, so the user
+  // sees exactly what the button touched.
+  _previewFaceColor(_selectedColorIdx);
+}
 function updateBrushCursor(e) {
   if (!brushIsRadius || !currentGeometry) {
     brushCursorEl.style.display = 'none';
@@ -4268,6 +4504,12 @@ function loadDefaultCube() {
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
+  if (colorTabActive) {
+    colorTabActive = false;
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
+    exclColorRow.classList.add('hidden');
+  }
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');
@@ -4493,6 +4735,12 @@ async function handleModelFile(file, stepSettings = null) {
     rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
     exclBrushBtn.classList.remove('active');
     exclBucketBtn.classList.remove('active');
+    if (colorTabActive) {
+      colorTabActive = false;
+      exclColorBtn.classList.remove('active');
+      exclColorBtn.setAttribute('aria-pressed', 'false');
+      exclColorRow.classList.add('hidden');
+    }
     exclBrushTypeRow.classList.add('hidden');
     exclBrushModeRow.classList.add('hidden');
     exclRadiusRow.classList.add('hidden');
@@ -5373,6 +5621,7 @@ function _syncPreviewMaterial() {
 
 function updatePreview() {
   if (!currentGeometry || !currentBounds) return;
+  _refreshFaceColorOverlay();
 
   if (!_hasTexturedLayer()) {
     // No map yet — plain material
@@ -6379,6 +6628,12 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
+  if (colorTabActive) {
+    colorTabActive = false;
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
+    exclColorRow.classList.add('hidden');
+  }
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');

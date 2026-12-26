@@ -321,6 +321,7 @@ function parse3MF(files) {
   // Namespace-aware element queries
   const NS_CORE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
   const NS_PROD = 'http://schemas.microsoft.com/3dmanufacturing/production/2015/06';
+  const NS_MAT  = 'http://schemas.microsoft.com/3dmanufacturing/material/2015/02';
 
   // 3MF Core Spec unit values → millimeters. Used to normalise incoming models
   // to this project's internal mm convention. Note: in multi-file production
@@ -365,26 +366,66 @@ function parse3MF(files) {
    * mesh. Out-of-range and unparsable material ids stay NO_COLOR rather than
    * throwing: a malformed colour tag must not cost the user their model.
    */
-  function readObjectColors(obj, triEls) {
+  function readObjectColors(obj, triEls, doc) {
+    // (a) Classic palette: a per-object <basematerials> with <base> colours,
+    //     indexed by each triangle's p1.
     const bm = obj.getElementsByTagNameNS(NS_CORE, 'basematerials')[0];
-    if (!bm) return null;
-    const baseEls = bm.getElementsByTagNameNS(NS_CORE, 'base');
-    if (!baseEls.length) return null;
-
-    const byMaterial = new Int32Array(baseEls.length).fill(NO_COLOR);
-    for (let i = 0; i < baseEls.length; i++) {
-      const rgb = parseColorString(
-        baseEls[i].getAttribute('displaycolor') || baseEls[i].getAttribute('color'));
-      if (rgb) byMaterial[i] = colorIndex(rgb[0], rgb[1], rgb[2]);
+    if (bm) {
+      const baseEls = bm.getElementsByTagNameNS(NS_CORE, 'base');
+      if (baseEls.length) {
+        const byMaterial = new Int32Array(baseEls.length).fill(NO_COLOR);
+        for (let i = 0; i < baseEls.length; i++) {
+          const rgb = parseColorString(
+            baseEls[i].getAttribute('displaycolor') || baseEls[i].getAttribute('color'));
+          if (rgb) byMaterial[i] = colorIndex(rgb[0], rgb[1], rgb[2]);
+        }
+        const colors = fillFromP1(triEls, byMaterial, true);
+        if (colors) return colors;
+      }
     }
 
+    // (b) Material extension (PrusaSlicer, Bambu): the colours live in a
+    //     shared <m:colorgroup> resource. The object points at it with pid
+    //     and its triangles index into the group with p1 (default 0).
+    const pid = obj.getAttribute('pid');
+    if (pid === null) return null;
+    const groups = doc.getElementsByTagNameNS(NS_MAT, 'colorgroup');
+    let group = null;
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i].getAttribute('id') === pid) { group = groups[i]; break; }
+    }
+    if (!group) return null;
+    const colorEls = group.getElementsByTagNameNS(NS_MAT, 'color');
+    if (!colorEls.length) return null;
+    const byMaterial = new Int32Array(colorEls.length).fill(NO_COLOR);
+    for (let i = 0; i < colorEls.length; i++) {
+      const rgb = parseColorString(
+        colorEls[i].getAttribute('color') || colorEls[i].getAttribute('displaycolor'));
+      if (rgb) byMaterial[i] = colorIndex(rgb[0], rgb[1], rgb[2]);
+    }
+    return fillFromP1(triEls, byMaterial, false);
+  }
+
+  /**
+   * Palette index per triangle from the p1 attribute, or null when nothing
+   * usable was found. Triangles without p1 count as colour 0 only for the
+   * shared material groups (spec default); a basematerials palette leaves them
+   * uncoloured.
+   */
+  function fillFromP1(triEls, byMaterial, explicitOnly) {
     const colors = new Int32Array(triEls.length).fill(NO_COLOR);
     let any = false;
     for (let t = 0; t < triEls.length; t++) {
       const raw = triEls[t].getAttribute('p1');
-      if (raw === null) continue;
-      const m = Number(raw);
-      if (!Number.isInteger(m) || m < 0 || m >= byMaterial.length) continue;
+      let m;
+      if (raw === null) {
+        if (explicitOnly) continue;
+        m = 0;
+      } else {
+        m = Number(raw);
+        if (!Number.isInteger(m)) continue;
+      }
+      if (m < 0 || m >= byMaterial.length) continue;
       const c = byMaterial[m];
       if (c === NO_COLOR) continue;
       colors[t] = c;
@@ -440,7 +481,7 @@ function parse3MF(files) {
         }
       }
 
-      objectMap.set(key, { vertices, triangles, colors: readObjectColors(obj, triEls) });
+      objectMap.set(key, { vertices, triangles, colors: readObjectColors(obj, triEls, doc) });
     }
   }
 

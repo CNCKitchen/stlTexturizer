@@ -533,6 +533,17 @@
             </svg>
             <span data-i18n="excl.toolFill">Fill</span>
           </button>
+          <button id="excl-color-btn" class="excl-tool-btn" aria-pressed="false"
+            data-i18n-title="excl.toolColorTitle"
+            title="Colour: pick a 3MF face colour and apply every face carrying it to the selection">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <circle cx="12" cy="7.5" r="1.5"/>
+              <circle cx="8" cy="14.5" r="1.5"/>
+              <circle cx="16" cy="14.5" r="1.5"/>
+            </svg>
+            <span data-i18n="excl.toolColor">Colour</span>
+          </button>
         </div>
 
         <!-- Brush type switcher (shown only when Brush is active) -->
@@ -580,10 +591,15 @@
 
         <!-- 3MF face colours (shown only when the loaded model has usable colours) -->
         <div id="excl-color-row" class="form-row excl-color-row hidden">
-          <label for="excl-color-select" data-i18n="excl.colorLabel" data-i18n-title="excl.colorLabelTitle"
+          <label data-i18n="excl.colorLabel" data-i18n-title="excl.colorLabelTitle"
             title="Colours read from the 3MF file's material palette.">Colour</label>
-          <select id="excl-color-select" class="excl-color-select"></select>
-          <span id="excl-color-swatch" class="excl-color-swatch"></span>
+          <div id="excl-color-picker" class="excl-color-picker">
+            <button id="excl-color-toggle" class="excl-color-toggle" type="button">
+              <span id="excl-color-swatch" class="excl-color-swatch"></span>
+              <span id="excl-color-value" class="excl-color-value"></span>
+            </button>
+            <div id="excl-color-menu" class="excl-color-menu hidden"></div>
+          </div>
           <button id="excl-color-add-btn" class="excl-clear-btn"
             data-i18n="excl.colorAdd" data-i18n-title="excl.colorAddTitle"
             title="Add every face carrying the selected colour to the current selection">Add Colored Faces</button>

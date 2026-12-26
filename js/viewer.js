@@ -1113,6 +1113,53 @@ export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0)
   requestRender();
 }
 
+// --- 3MF face-colour preview --------------------------------------------------
+const _faceColorOverlays = new Map();     // key -> mesh currently in the scene
+const _faceColorMaterials = new Map();    // key -> material, reused across updates
+
+/**
+ * Replace (or clear) one of the overlays that tint the model with the colours
+ * stored in a 3MF file's material palette.
+ * key names the overlay ('tint', 'highlight', ...), so several can coexist.
+ * overlayGeo must be a non-indexed BufferGeometry carrying 'position' and
+ * 'color' attributes (0-1 floats per channel), or null to clear.
+ */
+export function setFaceColorOverlay(key, overlayGeo, opacity = 0.35) {
+  const had = _faceColorOverlays.has(key);
+  if (had) {
+    const old = _faceColorOverlays.get(key);
+    scene.remove(old);
+    old.geometry.dispose();
+    _faceColorOverlays.delete(key);
+  }
+  if (!overlayGeo || overlayGeo.attributes.position.count === 0) {
+    if (had) requestRender();
+    return;
+  }
+  let mat = _faceColorMaterials.get(key);
+  if (!mat) {
+    mat = _clip(new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    }));
+    _faceColorMaterials.set(key, mat);
+  } else {
+    mat.opacity = opacity;
+    mat.transparent = opacity < 1.0;
+  }
+  const mesh = new THREE.Mesh(overlayGeo, mat);
+  // The highlight must land *after* the tint (renderOrder 1), otherwise the
+  // tint is blended over it and the emphasis is invisible.
+  mesh.renderOrder = key === 'highlight' ? 4 : 1;
+  scene.add(mesh);
+  // Record it, otherwise a later call can never find and remove it.
+  _faceColorOverlays.set(key, mesh);
+  requestRender();
+}
+
 /**
  * Replace (or clear) the yellow hover-preview overlay shown before a bucket-fill
  * click is confirmed.  Pass null or an empty geometry to clear it.
