@@ -96,6 +96,7 @@ let isPainting         = false;
 let currentFaceColors    = null;          // 3MF basematerials colours of the loaded mesh, or null
 let _faceColorOverlayGeo = null;         // dim overlay geometry carrying those colours
 let _faceColorOverlayVerts = -1;         // vertex count it was built for
+let _faceColorOverlayPainted = -1;      // paint signature the cached geometry was built for
 let _selectedColorIdx = -1;               // palette index the button shows
 let _hoveredColorIdx = -1;                // palette index emphasised while hovering
 let _colorMenuOpen = false;               // whether the colour menu is open
@@ -4208,24 +4209,71 @@ function _refreshFaceColorOverlay() {
   const want = !!(fc && pos && pos.count === fc.perFace.length * 3 &&
                   !displaced && colorTabActive);
   if (want) {
-    if (!_faceColorOverlayGeo || _faceColorOverlayVerts !== pos.count) {
+    // Corners the active layer paints show the textured mesh underneath, so
+    // the tint has to leave exactly those alone - fading the whole tint out
+    // would wash the rest of the palette back to a pale base colour.
+    let skip = null;
+    let paintedCount = 0;
+    if (paintTree) {
+      try {
+        const slot = _activeSlot();
+        const info = paintTree.countPainted(slot);
+        paintedCount = info ? info.faces : 0;
+        if (paintedCount) {
+          // _layerCoverOn() takes a *layer index*, not a paint-tree
+          // slot - passing the slot twice would map it a second time.
+          const r = _layerCoverOn(activeLayer, currentGeometry);
+          const cover = r && r.cover;
+          if (cover && cover.length === pos.count) {
+            skip = new Uint8Array(pos.count);
+            // Cover 1 means textured in both modes, but the painted set is
+            // the complement in Exclude and the set itself in Include Only.
+            for (let i = 0; i < pos.count; i++) {
+              skip[i] = (selectionMode ? cover[i] : 1 - cover[i]) > 0.001 ? 1 : 0;
+            }
+          }
+        }
+      } catch (e) { paintedCount = 0; }
+    }
+    // Rebuild whenever the geometry or the painted region changes.
+    const sig = paintedCount + (skip ? 1000000 : 0);
+    if (!_faceColorOverlayGeo || _faceColorOverlayVerts !== pos.count ||
+        _faceColorOverlayPainted !== sig) {
       if (_faceColorOverlayGeo) { _faceColorOverlayGeo.dispose(); _faceColorOverlayGeo = null; }
+      // cornerColors() already returns per-vertex RGB floats (0-255), one
+      // triplet per vertex, so no palette lookup is needed here.
       const corners = cornerColors(fc.perFace, fc.palette, fc.colorCount);
-      const rgb = new Float32Array(corners.length);
-      for (let i = 0; i < corners.length; i++) rgb[i] = corners[i] / 255;
+      const src = pos.array;
+      const positions = new Float32Array(pos.count * 3);
+      const rgb = new Float32Array(pos.count * 3);
+      let w = 0;
+      const triCount = pos.count / 3;
+      for (let f = 0; f < triCount; f++) {
+        // Faces the file carries no colour for, and faces the active layer
+        // paints, are left to the mesh underneath.
+        if (fc.perFace && fc.perFace[f] < 0) continue;
+        let painted = false;
+        for (let k = 0; k < 3 && !painted; k++) if (skip && skip[f * 3 + k]) painted = true;
+        if (painted) continue;
+        for (let k = 0; k < 3; k++) {
+          const v = f * 3 + k;
+          positions[w * 3] = src[v * 3];
+          positions[w * 3 + 1] = src[v * 3 + 1];
+          positions[w * 3 + 2] = src[v * 3 + 2];
+          rgb[w * 3] = corners[v * 3] / 255;
+          rgb[w * 3 + 1] = corners[v * 3 + 1] / 255;
+          rgb[w * 3 + 2] = corners[v * 3 + 2] / 255;
+          w++;
+        }
+      }
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos.array.slice(), 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+      geo.setAttribute('position', new THREE.BufferAttribute(positions.slice(0, w * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(rgb.slice(0, w * 3), 3));
       _faceColorOverlayGeo = geo;
       _faceColorOverlayVerts = pos.count;
+      _faceColorOverlayPainted = sig;
     }
-    // The mask is drawn by the mesh's own shader, so an opaque tint would
-    // hide it: fade back as soon as the active layer carries any paint.
-    let painted = false;
-    if (paintTree) {
-      try { painted = !!paintTree.hasPaint(_activeSlot()); } catch (e) { painted = false; }
-    }
-    setFaceColorOverlay('tint', _faceColorOverlayGeo, painted ? 0.35 : 1.0);
+    setFaceColorOverlay('tint', _faceColorOverlayGeo, 1.0);
   } else {
     if (_faceColorOverlayGeo) {
       _faceColorOverlayGeo.dispose();
