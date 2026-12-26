@@ -6,6 +6,8 @@
 /* ── Reset & tokens ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+.hidden { display: none !important; }
+
 :root {
   --bg:           #111114;
   --surface:      #1a1a1f;
@@ -2000,8 +2002,8 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   color: var(--accent);
 }
 
-/* Green active state for the Include Only mode button */
-#excl-mode-include.active {
+/* Green active state for the Remove mode button */
+#excl-mode-remove.active {
   background: color-mix(in srgb, #00cc66 18%, var(--surface2));
   border-color: #00cc66;
   color: #00cc66;

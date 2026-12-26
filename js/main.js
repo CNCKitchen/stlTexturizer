@@ -101,7 +101,7 @@ let _selectedColorIdx = -1;               // palette index the button shows
 let _hoveredColorIdx = -1;                // palette index emphasised while hovering
 let _colorMenuOpen = false;               // whether the colour menu is open
 let colorTabActive = false;               // whether the Colour tab is open
-let selectionMode      = false;       // false = exclude painted faces; true = include only painted faces
+let selectionMode      = false;       // false = add mode (painted faces receive texture); true = remove mode (painted faces don't receive texture)
 let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
 let _lastHoverKey      = '';          // Standard circle brush: erase flag + faces of the last hover preview
@@ -488,8 +488,8 @@ const exclThresholdSlider = document.getElementById('excl-threshold-slider');
 const exclThresholdVal    = document.getElementById('excl-threshold-val');
 const exclCount           = document.getElementById('excl-count');
 const exclClearBtn        = document.getElementById('excl-clear-btn');
-const exclModeExcludeBtn  = document.getElementById('excl-mode-exclude');
-const exclModeIncludeBtn  = document.getElementById('excl-mode-include');
+const exclModeAddBtn      = document.getElementById('excl-mode-add');
+const exclModeRemoveBtn   = document.getElementById('excl-mode-remove');
 const exclSectionHeading  = document.getElementById('excl-section-heading');
 const exclHint            = document.getElementById('excl-hint');
 const exclColorRow        = document.getElementById('excl-color-row');
@@ -2067,16 +2067,16 @@ function wireEvents() {
   // start without an extra click (an already-active brush is kept). Only the
   // buttons do this — programmatic setSelectionMode() calls (project load,
   // session restore) must not activate a paint tool.
-  exclModeExcludeBtn.addEventListener('click', () => {
+  exclModeAddBtn.addEventListener('click', () => {
     const tool = exclusionTool; // changing the mode drops the active tool
     maskModeChosen = true;
-    setSelectionMode(false);   // early-returns if already exclude…
+    setSelectionMode(false);   // early-returns if already add…
     updateMaskModeButtons();   // …so refresh the highlight explicitly
     // The Colour tab is a selection helper: switching modes must neither
     // close it nor drop in a paint tool.
     if (!colorTabActive && !exclusionTool) setExclusionTool(tool || 'bucket');
   });
-  exclModeIncludeBtn.addEventListener('click', () => {
+  exclModeRemoveBtn.addEventListener('click', () => {
     const tool = exclusionTool;
     maskModeChosen = true;
     setSelectionMode(true);
@@ -2138,7 +2138,8 @@ function wireEvents() {
       if (triIdx >= 0) {
         // Bucket fill works on base faces: every leaf of a filled face is painted.
         const filled = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
-        paintTree.paintFaces(_activeSlot(), filled, eraseMode);
+        // Persistent selection: Add paints, Remove erases; Shift inverts.
+        paintTree.paintFaces(_activeSlot(), filled, selectionMode !== eraseMode);
         refreshExclusionOverlay();
         _lastHoverTriIdx = -1;
         setHoverPreview(null);
@@ -2265,34 +2266,36 @@ function wireEvents() {
 function setSelectionMode(include, { clear = true } = {}) {
   if (selectionMode === include) return;
   selectionMode = include;
-  // Include-only is never the implicit default, so entering it always counts
-  // as engaging the masking UI. Exclude can be entered programmatically as a
+  // Remove mode is never the implicit default, so entering it always counts
+  // as engaging the masking UI. Add can be entered programmatically as a
   // reset-to-default; those call sites manage maskModeChosen themselves.
-  if (include) maskModeChosen = true;
+  if (!include) maskModeChosen = true;
   updateMaskModeButtons();
   if (exclusionTool) setExclusionTool(null);
   exclSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
   exclHint.textContent = selectionMode
-    ? t('excl.hintInclude')
-    : t('excl.hintExclude');
-  // Clear the layer's paint — it had the opposite meaning in the previous
-  // mode. (Switching layers passes clear:false: the paint is the other
+    ? t('excl.hintRemove')
+    : t('excl.hintAdd');
+  // NOTE: We no longer clear the layer's paint when switching modes.
+  // The selection persists across mode switches, allowing users to add faces
+  // in "Add" mode and then switch to "Remove" mode to subtract faces.
+  // (Switching layers passes clear:false: the paint is the other
   // layer's, already in its own mode.)
-  if (clear && paintTree) paintTree.clearLayer(_activeSlot());
+  // if (clear && paintTree) paintTree.clearLayer(_activeSlot());
   refreshExclusionOverlay();
 }
 
 // Neither mode button is highlighted until masking is engaged (maskModeChosen)
-// — Exclude is still the effective default internally, but the user should
+// — Add is still the effective default internally, but the user should
 // deliberately pick a mode (or a tool) before it lights up.
 function updateMaskModeButtons() {
   _updateColorAddButton();
-  const excludeOn = maskModeChosen && !selectionMode;
-  const includeOn = maskModeChosen && selectionMode;
-  exclModeExcludeBtn.classList.toggle('active', excludeOn);
-  exclModeIncludeBtn.classList.toggle('active', includeOn);
-  exclModeExcludeBtn.setAttribute('aria-pressed', String(excludeOn));
-  exclModeIncludeBtn.setAttribute('aria-pressed', String(includeOn));
+  const addOn = maskModeChosen && !selectionMode;
+  const removeOn = maskModeChosen && selectionMode;
+  exclModeAddBtn.classList.toggle('active', addOn);
+  exclModeRemoveBtn.classList.toggle('active', removeOn);
+  exclModeAddBtn.setAttribute('aria-pressed', String(addOn));
+  exclModeRemoveBtn.setAttribute('aria-pressed', String(removeOn));
 }
 
 function setExclusionTool(tool) {
@@ -2600,31 +2603,32 @@ function _sampledPaint(slot, geometry, parentMap) {
  * Layer i's coverage on `geometry` in shader terms: per-corner 1 = textured
  * (null = everything textured) and per-face user-mask flag (1 = the face is
  * hard-masked, i.e. it forms a mask boundary; null = none).
+ *
+ * The paint tree always stores the SELECTION: painted faces are the selected
+ * ones and receive texture in BOTH Add and Remove mode. Remove mode subtracts
+ * faces from this selection (via erase painting); the viewport never inverts
+ * the cover, so switching modes keeps the visible selection unchanged.
  */
 function _layerCoverOn(i, geometry) {
-  const includeOnly = i === activeLayer ? selectionMode : !!layers[i].includeOnly;
   const src = _layerPaintOn(_slotOf(i), geometry);
-  if (src.coverFor === includeOnly && src.cover !== undefined) return { cover: src.cover, hardMasked: src.hardMasked };
+  if (src.cover !== undefined) return { cover: src.cover, hardMasked: src.hardMasked };
   const { paint, hard } = src;
   const triCount = geometry.attributes.position.count / 3;
   if (!paint) {
-    src.coverFor = includeOnly;
-    src.cover = includeOnly ? new Float32Array(triCount * 3) : null;
-    src.hardMasked = includeOnly ? new Uint8Array(triCount).fill(1) : null;
+    // No paint data on this geometry: nothing selected, so nothing textured.
+    src.cover = new Float32Array(triCount * 3);
+    src.hardMasked = new Uint8Array(triCount).fill(1);
     return { cover: src.cover, hardMasked: src.hardMasked };
   }
+  // Selection = paint: painted corners are textured (cover = paint).
   const cover = new Float32Array(paint.length);
   const hardMasked = new Uint8Array(triCount);
-  if (includeOnly) {
-    for (let k = 0; k < paint.length; k++) cover[k] = paint[k];
-    for (let t = 0; t < triCount; t++) {
-      hardMasked[t] = (!hard[t] && paint[t * 3] === 0 && paint[t * 3 + 1] === 0 && paint[t * 3 + 2] === 0) ? 1 : 0;
-    }
-  } else {
-    for (let k = 0; k < paint.length; k++) cover[k] = 1 - paint[k];
-    hardMasked.set(hard);
+  for (let k = 0; k < paint.length; k++) cover[k] = paint[k];
+  for (let t = 0; t < triCount; t++) {
+    // Unpainted, non-soft faces form the mask boundary.
+    hardMasked[t] = (!hard[t] && paint[t * 3] === 0 && paint[t * 3 + 1] === 0 && paint[t * 3 + 2] === 0) ? 1 : 0;
   }
-  src.coverFor = includeOnly; src.cover = cover; src.hardMasked = hardMasked;
+  src.cover = cover; src.hardMasked = hardMasked;
   return { cover, hardMasked };
 }
 
@@ -2644,16 +2648,20 @@ function _paintSingleHit(hit, mesh, strokeFrom = null) {
   if (!paintTree) return;
   const slot = _activeSlot();
   const seedFace = _baseFaceOf(hit.faceIndex, mesh.geometry);
+  // The selection is persistent: Add mode paints (adds to the selection),
+  // Remove mode erases (subtracts from it). Shift (eraseMode) inverts the
+  // mode's default operation, so Remove + Shift adds back to the selection.
+  const erase = selectionMode !== eraseMode;
   if (brushIsRadius) {
     paintTree.paintStroke({
       slot, seedFace,
       from: strokeFrom || hit.point, to: hit.point,
       radius: brushRadius, view: _viewDirFor(hit.point),
-      hardness: brushHardness, erase: eraseMode,
+      hardness: brushHardness, erase,
       edgeLimit: _brushEdgeLimit(), whole: !brushPrecision,
     });
   } else {
-    paintTree.paintFaces(slot, [seedFace], eraseMode);
+    paintTree.paintFaces(slot, [seedFace], erase);
   }
 }
 
@@ -2697,8 +2705,8 @@ function _newLayer(opts = {}) {
     mapName:  activeMapEntry?.name ?? null,
     customId: activeMapEntry?.customId ?? null,
     mapEntry: activeMapEntry,
-    // Mask mode: false = painted surfaces are excluded (everything else
-    // textured); true = Include Only, painted surfaces are the textured ones.
+    // Mask mode: false = Add mode, painted surfaces receive texture displacement;
+    // true = Remove mode, painted surfaces don't receive texture displacement.
     // The paint itself lives in paintTree under this layer's id.
     includeOnly: false,
     maskModeChosen: false,
@@ -3977,9 +3985,9 @@ function refreshExclusionOverlay() {
   // shader handles mask visualisation with smooth, view-dependent shading.
   setExclusionOverlay(null);
   const { faces: n, softVertices } = paintTree.countPainted(_activeSlot());
-  let countText = selectionMode
-    ? t(n === 1 ? 'excl.faceSelected' : 'excl.facesSelected', { n: n.toLocaleString() })
-    : t(n === 1 ? 'excl.faceExcluded' : 'excl.facesExcluded', { n: n.toLocaleString() });
+  // The paint tree stores the selection in both modes, so the count is the
+  // number of selected faces regardless of Add/Remove.
+  let countText = t(n === 1 ? 'excl.faceSelected' : 'excl.facesSelected', { n: n.toLocaleString() });
   if (softVertices > 0) countText += '\u00b7' + t('excl.softVertices', { n: softVertices.toLocaleString() });
   exclCount.textContent = countText;
 
@@ -4038,11 +4046,10 @@ function setColorTab(on) {
 
 /** "Add" vs "Remove Colored Faces" follows the active masking mode. */
 function _updateColorAddButton() {
-  // Exclude marks what should *not* be textured, so applying a colour there
-  // removes those faces from the texture; Include Only is the opposite.
-  const remove = !selectionMode;
-  const key = remove ? 'excl.colorRemove' : 'excl.colorAdd';
-  const titleKey = remove ? 'excl.colorRemoveTitle' : 'excl.colorAddTitle';
+  // Add mode: applying a colour adds those faces to the texture; Remove mode: removes them
+  const isRemoveMode = selectionMode;
+  const key = isRemoveMode ? 'excl.colorRemove' : 'excl.colorAdd';
+  const titleKey = isRemoveMode ? 'excl.colorRemoveTitle' : 'excl.colorAddTitle';
   exclColorAddBtn.textContent = t(key);
   exclColorAddBtn.title = t(titleKey);
   exclColorAddBtn.dataset.i18n = key;
@@ -4064,6 +4071,7 @@ function _updateFaceColorRow() {
     exclColorBtn.classList.remove('active');
     exclColorBtn.setAttribute('aria-pressed', 'false');
     exclColorRow.classList.add('hidden');
+    exclColorBtn.classList.add('hidden');   // Hide the button when no colors
     _faceColorOverlayGeo = null;
     _faceColorOverlayVerts = -1;
     setHoverPreview(null);
@@ -4073,6 +4081,9 @@ function _updateFaceColorRow() {
   const counts = countColors(fc.perFace, fc.colorCount);
   const used = usedColorIndices(fc.perFace, fc.colorCount);
   if (!used.length) { hide(); return; }
+  
+  // Show the button when there are colors
+  exclColorBtn.classList.remove('hidden');
 
   const frag = document.createDocumentFragment();
   for (const c of used) {
@@ -4226,10 +4237,10 @@ function _refreshFaceColorOverlay() {
           const cover = r && r.cover;
           if (cover && cover.length === pos.count) {
             skip = new Uint8Array(pos.count);
-            // Cover 1 means textured in both modes, but the painted set is
-            // the complement in Exclude and the set itself in Include Only.
+            // Cover 1 means textured: painted (selected) corners are skipped
+            // in BOTH modes, since the selection never inverts.
             for (let i = 0; i < pos.count; i++) {
-              skip[i] = (selectionMode ? cover[i] : 1 - cover[i]) > 0.001 ? 1 : 0;
+              skip[i] = cover[i] > 0.001 ? 1 : 0;
             }
           }
         }
@@ -4295,7 +4306,9 @@ function _addSelectedColorFaces() {
   if (c < 0 || c >= fc.colorCount) return;
   const faces = facesOfColors(fc.perFace, [c]);
   if (!faces.length) return;
-  paintTree.paintFaces(_activeSlot(), faces, false);
+  // The colour tab adds faces to the selection in Add mode and removes them
+  // in Remove mode (the selection is persistent in both).
+  paintTree.paintFaces(_activeSlot(), faces, selectionMode);
   maskModeChosen = true;
   updateMaskModeButtons();
   refreshExclusionOverlay();
@@ -4364,18 +4377,20 @@ function updateBrushHover(e) {
   if (brushIsRadius) {
     if (brushPrecision || !paintTree) { _lastHoverTriIdx = -1; setHoverPreview(null); return; }
     const seed = _baseFaceOf(hit.faceIndex, mesh.geometry);
-    const faces = paintTree.facesUnderBrush(seed, hit.point, brushRadius, _viewDirFor(hit.point)).sort((a, b) => a - b);
-    const key = (eraseMode ? 'e' : 'p') + faces.join(',');
+    const faces = paintTree.facesUnderBrush(seed, hit.point, brushRadius, _viewDirFor(hit.point)).sort((a, b) => b - a);
+    const erase = selectionMode !== eraseMode;
+    const key = (erase ? 'e' : 'p') + faces.join(',');
     if (_lastHoverTriIdx !== -1 && key === _lastHoverKey) return;
     _lastHoverTriIdx = seed;
     _lastHoverKey = key;
-    setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set(faces)), eraseMode ? 0x999999 : 0xffee00);
+    setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set(faces)), erase ? 0x999999 : 0xffee00);
     return;
   }
   const triIdx = _baseFaceOf(hit.faceIndex, mesh.geometry);
   if (triIdx === _lastHoverTriIdx) return;
   _lastHoverTriIdx = triIdx;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])), eraseMode ? 0x999999 : 0xffee00);
+  const eraseSingle = selectionMode !== eraseMode;
+  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])), eraseSingle ? 0x999999 : 0xffee00);
 }
 
 function updateBucketHover(e) {
@@ -4387,7 +4402,8 @@ function updateBucketHover(e) {
     return;
   }
   const hovered = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, hovered), eraseMode ? 0x999999 : 0xffee00);
+  const eraseBucket = selectionMode !== eraseMode;
+  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, hovered), eraseBucket ? 0x999999 : 0xffee00);
 }
 
 // ── Slider helper ─────────────────────────────────────────────────────────────
@@ -4541,9 +4557,9 @@ function loadDefaultCube() {
   exclusionTool     = null;
   eraseMode         = false;
   isPainting        = false;
-  // Exclude reverts to the neutral (unhighlighted) default; include-only
-  // persists across loads and stays highlighted.
-  maskModeChosen    = selectionMode;
+  // Start fresh in Add mode (the default)
+  selectionMode     = false;
+  maskModeChosen    = false;
   updateMaskModeButtons();
   if (placeOnFaceActive) togglePlaceOnFace(false);
   if (rotateActive) toggleRotateMode(false);
@@ -4772,9 +4788,9 @@ async function handleModelFile(file, stepSettings = null) {
     exclusionTool     = null;
     eraseMode         = false;
     isPainting        = false;
-    // Exclude reverts to the neutral (unhighlighted) default; include-only
-    // persists across loads and stays highlighted.
-    maskModeChosen    = selectionMode;
+    // Start fresh in Add mode (the default)
+    selectionMode     = false;
+    maskModeChosen    = false;
     updateMaskModeButtons();
     if (placeOnFaceActive) togglePlaceOnFace(false);
     if (rotateActive) toggleRotateMode(false);
@@ -5846,8 +5862,7 @@ function _previewExcludedFaces() {
   const hardFlags = [];
   for (const { index, isActive } of _layerSlots()) {
     if (!layers[index].visible) continue;
-    const includeOnly = isActive ? selectionMode : !!layers[index].includeOnly;
-    const hard = paintTree.baseFaceUntextured(_slotOf(index), includeOnly);
+    const hard = paintTree.baseFaceUntextured(_slotOf(index));
     if (!hard) return null;   // a layer textures everything → nothing to skip
     hardFlags.push(hard);
   }
@@ -7215,7 +7230,7 @@ function resetSettingsToDefaults() {
     // A reset hands the resolution back to the per-model default.
     refineLengthUserSet = false;
 
-    // Back to a single layer with no paint, in Exclude mode.
+    // Back to a single layer with no paint, in Add mode.
     layers = [_newLayer({ includeOnly: false, maskModeChosen: false })];
     activeLayer = 0;
     _syncTreeLayers();
