@@ -12,7 +12,7 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
-import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
+import { loadModelFile, computeBounds, getTriangleCount, MAX_FILE_SIZE }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
 import { computeSmartResolution } from './smartResolution.js';
@@ -7506,7 +7506,35 @@ async function loadModelFromUrlParam() {
   try {
     const res = await fetch(link.href);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const file = new File([await res.blob()], name);
+
+    // Early content-length check
+    const contentLength = Number(res.headers.get('Content-Length')); // Number(null) returns 0 so no other checks needed
+
+    if (contentLength > MAX_FILE_SIZE) {
+      await res.body?.cancel();
+      throw new Error('File too large');
+    }
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+
+      // Secondary file length check (backup in-case Content-Length header is omitted)
+      if (totalBytes > MAX_FILE_SIZE) {
+        await reader.cancel();
+        throw new Error('File too large');
+      }
+
+      chunks.push(value)
+    }
+
+    const file = new File(chunks, name);
     await handleModelFile(file);
   } catch (err) {
     alert(t('alerts.loadFailed', { msg: err.message }));

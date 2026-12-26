@@ -8,7 +8,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { readBoundedZip } from './boundedZip.js';
 import * as THREE from 'three';
 
-const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
+export const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
 
 // Uncompressed limits for the model documents of a 3MF. They only have to stop
 // a decompression bomb, not a large model: BumpMesh writes about 70 bytes of
