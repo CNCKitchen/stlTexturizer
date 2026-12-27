@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026 CNCKitchen (Stefan Hermann) and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+// The angle dial uses compass angles: 0° = North (+Z), 90° = East,
+// 180° = South (-Z), 270° = West. Angles may be supplied in any range;
+// the dial itself always uses normalized 0–360° values.
+export function normalizeAngle(angle) {
+  return ((angle % 360) + 360) % 360;
+}
+
+// Clockwise distance from inner to outer, in degrees.
+export function clockwiseArc(inner, outer) {
+  return normalizeAngle(outer - inner);
+}
+
+// Is angle on the clockwise arc from inner to outer?
+export function wedgeContainsAngle(inner, outer, angle) {
+  const arc = clockwiseArc(inner, outer);
+  const offset = normalizeAngle(angle - inner);
+  return offset <= arc + 1e-9;
+}
+
+/**
+ * A face normal has a polar angle θ (0–180°) from global +Z. The dial is
+ * a signed-direction control, so θ can be represented by either +θ or −θ.
+ * Testing both representations is what makes East and West select the same
+ * vertical surfaces (θ = 90°), while North selects upward-facing surfaces.
+ */
+export function polarAngleMatchesWedge(inner, outer, polarAngle) {
+  const angle = Math.max(0, Math.min(180, polarAngle));
+  return wedgeContainsAngle(inner, outer, angle) ||
+         wedgeContainsAngle(inner, outer, -angle);
+}
+
+// Convenience wrapper for a unit or non-unit face normal (x, y, z).
+export function normalMatchesWedge(inner, outer, nx, ny, nz) {
+  const length = Math.hypot(nx, ny, nz);
+  if (length < 1e-12) return false;
+  const cosine = Math.max(-1, Math.min(1, nz / length));
+  const polarAngle = Math.acos(cosine) * (180 / Math.PI);
+  return polarAngleMatchesWedge(inner, outer, polarAngle);
+}
+
+export const HANDLE_SNAP_THRESHOLD = 5;
+export const ARROW_SNAP_THRESHOLD = 20;
+export const NOTCH_ANGLES = [0, 90, 180, 270];
+
+// Shortest distance between two dial angles, including wraparound.
+export function angularDistance(a, b) {
+  const diff = Math.abs(normalizeAngle(a) - normalizeAngle(b));
+  return Math.min(diff, 360 - diff);
+}
+
+export function nearestNotch(angle) {
+  let nearest = NOTCH_ANGLES[0];
+  let distance = Infinity;
+  for (const notch of NOTCH_ANGLES) {
+    const d = angularDistance(angle, notch);
+    if (d < distance) {
+      nearest = notch;
+      distance = d;
+    }
+  }
+  return { angle: nearest, distance };
+}
+
+// Keep the main.js wedge state in its usual -180…180 representation.
+export function normalizeSignedAngle(angle) {
+  return ((angle + 180) % 360 + 360) % 360 - 180;
+}
+
+// Handles snap only when the pointer is very close to a cardinal notch.
+export function snapHandleToNotch(angle, threshold = HANDLE_SNAP_THRESHOLD) {
+  const notch = nearestNotch(angle);
+  return notch.distance <= threshold
+    ? normalizeSignedAngle(notch.angle)
+    : normalizeSignedAngle(angle);
+}
+
+// The arrow snaps more readily. Rotating both handles preserves the wedge span
+// and puts the middle arrow exactly on the nearest cardinal notch.
+export function snapArrowToNotch(inner, outer, threshold = ARROW_SNAP_THRESHOLD) {
+  const innerAngle = normalizeAngle(inner);
+  const outerAngle = normalizeAngle(outer);
+  const middle = normalizeAngle(innerAngle + clockwiseArc(innerAngle, outerAngle) / 2);
+  const notch = nearestNotch(middle);
+  if (notch.distance > threshold) {
+    return {
+      inner: normalizeSignedAngle(inner),
+      outer: normalizeSignedAngle(outer),
+    };
+  }
+  const delta = ((notch.angle - middle + 540) % 360) - 180;
+  return {
+    inner: normalizeSignedAngle(inner + delta),
+    outer: normalizeSignedAngle(outer + delta),
+  };
+}
+
