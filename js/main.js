@@ -12,7 +12,7 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
-import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
+import { loadModelFile, computeBounds, getTriangleCount, MAX_FILE_SIZE }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
 import { computeSmartResolution } from './smartResolution.js';
@@ -4307,6 +4307,8 @@ async function handleModelFile(file, stepSettings = null) {
     _setImportProgress('parse', 0);
     importProgress.classList.remove('hidden');
   }
+
+  let modelReplaced = false;
   try {
     const { geometry, bounds, nanCount, degenerateCount, originOffset, step } =
       await loadModelFile(file, { settings: stepSettings, onProgress: _setImportProgress });
@@ -4316,13 +4318,14 @@ async function handleModelFile(file, stepSettings = null) {
     exportToken++;
     diagToken++;
 
-    currentGeometry = geometry;
-    currentBounds   = bounds;
+    currentGeometry  = geometry;
+    modelReplaced    = true
+    currentBounds    = bounds;
     currentPoseRot   = new THREE.Quaternion();
     currentPoseTrans = originOffset ? originOffset.clone().negate() : new THREE.Vector3(); // mem = orig − centre
-    currentStlName  = file.name.replace(/\.(stl|obj|3mf|step|stp)$/i, '');
-    const _extMatch = file.name.match(/\.(stl|obj|3mf|step|stp)$/i);
-    currentStlExt   = _extMatch ? _extMatch[0].toLowerCase() : '';
+    currentStlName   = file.name.replace(/\.(stl|obj|3mf|step|stp)$/i, '');
+    const _extMatch  = file.name.match(/\.(stl|obj|3mf|step|stp)$/i);
+    currentStlExt    = _extMatch ? _extMatch[0].toLowerCase() : '';
     checkAmplitudeWarning();
 
     // Surface the STEP conversion verdict without blocking the user.
@@ -4444,6 +4447,7 @@ async function handleModelFile(file, stepSettings = null) {
     export3mfBtn.disabled = !_hasTexturedLayer();
     updateSmartResBtnState();
     updatePreview();
+    return true;
   } catch (err) {
     // A superseded STEP import (user dropped another file mid-tessellation)
     // is not a failure — the newer load owns the UI now.
@@ -4451,12 +4455,16 @@ async function handleModelFile(file, stepSettings = null) {
       console.error('Failed to load model:', err);
       alert(t('alerts.loadFailed', { msg: err.message }));
     }
+    return false;
   } finally {
     if (isStep && mySeq === _importSeq) importProgress.classList.add('hidden');
     _undoApplyDepth--;
     // Mask indices reference the freshly-loaded triangle set, so any prior
     // history is meaningless for the new geometry.
-    _clearUndoStacks();
+    // only clear the undo stack if a model has actually been replaced
+    if (modelReplaced) {
+      _clearUndoStacks();
+    }
   }
 }
 
@@ -7090,13 +7098,16 @@ async function importProject(file) {
   _flushUndoCapture();
 
   _undoApplyDepth++;
+  let modelReplaced = false;
   try {
     if (loadMode === 'all') {
       // Load model first — handleModelFile resets scaleU/scaleV/offsets/refineLength
       // AND clears any existing paint mask, so applied settings + restored mask
       // below will correctly override those resets.
       const stlFile = new File([unzipped['model.stl']], 'model.stl', { type: 'application/octet-stream' });
-      await handleModelFile(stlFile);
+      modelReplaced = await handleModelFile(stlFile);
+
+      if (!modelReplaced) return;
 
       // The bundled model is stored in its original pose; replay the saved
       // in-app rotation so the session resumes exactly as it was exported.
@@ -7144,10 +7155,10 @@ async function importProject(file) {
     _autoSaveSettings();
   } finally {
     _undoApplyDepth--;
-    if (loadMode === 'all') {
+    if (loadMode === 'all' && modelReplaced) {
       // Full import = fresh start; mask indices belong to the imported model.
       _clearUndoStacks();
-    } else {
+    } else if (loadMode === 'settings') {
       // Settings-only is an undoable settings change on the unchanged model.
       _commitUndoCapture();
     }
@@ -7506,7 +7517,35 @@ async function loadModelFromUrlParam() {
   try {
     const res = await fetch(link.href);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const file = new File([await res.blob()], name);
+
+    // Early content-length check
+    const contentLength = Number(res.headers.get('Content-Length')); // Number(null) returns 0 so no other checks needed
+
+    if (contentLength > MAX_FILE_SIZE) {
+      await res.body?.cancel();
+      throw new Error('File too large');
+    }
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+
+      // Secondary file length check (backup in-case Content-Length header is omitted)
+      if (totalBytes > MAX_FILE_SIZE) {
+        await reader.cancel();
+        throw new Error('File too large');
+      }
+
+      chunks.push(value)
+    }
+
+    const file = new File(chunks, name);
     await handleModelFile(file);
   } catch (err) {
     alert(t('alerts.loadFailed', { msg: err.message }));
