@@ -125,6 +125,7 @@ let rotateAngles       = { x: 0, y: 0, z: 0 };  // accumulated rotation in degre
 let refineLengthUserSet = false;      // true once the user picks an output resolution (slider, field, wheel or Smart) — kept across model loads
 let _rotateOriginalPositions = null;  // Float32Array snapshot before any rotation
 const _raycaster       = new THREE.Raycaster();
+const _ndcResult       = new THREE.Vector2();
 let _lastPaintHitPoint = null;        // THREE.Vector3 — last brush paint position for shift-line
 let _strokeLastPoint   = null;        // THREE.Vector3 — previous point of the current drag (soft brush sweeps from it)
 let _shiftLineMesh     = null;        // THREE.Line — preview line from last paint to cursor
@@ -492,6 +493,7 @@ const exclThresholdRow    = document.getElementById('excl-threshold-row');
 const exclThresholdSlider = document.getElementById('excl-threshold-slider');
 const exclThresholdVal    = document.getElementById('excl-threshold-val');
 const exclCount           = document.getElementById('excl-count');
+const exclAddAllBtn       = document.getElementById('excl-add-all-btn');
 const exclClearBtn        = document.getElementById('excl-clear-btn');
 const exclModeAddBtn      = document.getElementById('excl-mode-add');
 const exclModeRemoveBtn   = document.getElementById('excl-mode-remove');
@@ -2086,6 +2088,16 @@ function wireEvents() {
   exclClearBtn.addEventListener('click', () => {
     if (paintTree) paintTree.clearLayer(_activeSlot());
     refreshExclusionOverlay();
+  });
+
+  exclAddAllBtn.addEventListener('click', () => {
+    if (!paintTree || !currentGeometry) return;
+    const faces = Array.from({ length: paintTree.baseTriCount }, (_, face) => face);
+    paintTree.paintFaces(_activeSlot(), faces, false);
+    maskModeChosen = true;
+    updateMaskModeButtons();
+    refreshExclusionOverlay();
+    updatePreview();
   });
 
   // 3MF colour selection: clicking a colour directly adds/removes faces

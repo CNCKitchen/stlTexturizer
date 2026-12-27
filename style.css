@@ -2038,10 +2038,13 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 .excl-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 10px;
+  margin-top: 30px;
+
+  .excl-btn {
+    margin-left: 10px;
+  }
 }
 
 .excl-footer .excl-shift-hint {
@@ -2054,8 +2057,8 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   font-variant-numeric: tabular-nums;
 }
 
-.excl-clear-btn {
-  padding: 4px 10px;
+.excl-btn {
+  padding: 4px 15px;
   background: var(--surface2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2066,14 +2069,21 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 
-/* The colour apply button reuses .excl-clear-btn's footprint, but adding
+/* The colour apply button reuses .excl-btn's footprint, but adding
    faces is not a destructive action: it gets the accent treatment instead of
    the danger red. */
 #excl-color-add-btn:hover {
   border-color: var(--accent-hover);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
 }
-.excl-clear-btn:hover {
+
+#excl-add-all-btn:hover {
+  border-color: var(--border);
+  color: var(--text);
+  background: var(--border);
+}
+
+#excl-clear-btn:hover {
   border-color: var(--danger);
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, var(--surface2));

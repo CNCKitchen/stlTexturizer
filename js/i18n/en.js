@@ -172,6 +172,7 @@ export default {
   "excl.angleApplyTitle": "Add faces matching the current angle settings to the selection",
   "excl.colorRemove": "Remove Colored Faces",
   "excl.colorRemoveTitle": "Remove every face carrying the selected colour from the current selection",
+  "ui.selectAll": "Select All",
   "ui.clearAll": "Clear All",
   "excl.initExcluded": "0 faces selected",
   "excl.faceExcluded": "{n} face selected",

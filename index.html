@@ -549,7 +549,7 @@
                 <input type="number" class="val" id="angle-outer-val" value="135" min="0" max="360" step="1"
                   title="Outer angle in degrees; manual entry does not snap">
               </div>
-              <button id="excl-angle-apply-btn" class="excl-clear-btn"
+              <button id="excl-angle-apply-btn" class="excl-btn"
                 data-i18n="excl.angleApply" data-i18n-title="excl.angleApplyTitle"
                 title="Apply the current angle settings to the selection">Apply</button>
             </div>
@@ -614,10 +614,11 @@
           <div id="excl-color-grid" class="excl-color-grid hidden"></div>
         </div>
 
-        <!-- Footer: count + clear -->
+        <!-- Footer: count + select all + clear -->
         <div class="excl-footer">
           <span id="excl-count" class="excl-count">0 faces masked</span>
-          <button id="excl-clear-btn" class="excl-clear-btn" data-i18n="ui.clearAll">Clear All</button>
+          <button id="excl-add-all-btn" class="excl-btn" data-i18n="ui.selectAll">Select All</button>
+          <button id="excl-clear-btn" class="excl-btn" data-i18n="ui.clearAll">Clear All</button>
         </div>
 
         <!-- Boundary Falloff (applies to both angle and surface masking) -->
