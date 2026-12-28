@@ -12,7 +12,9 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
-import { normalizeAngle, normalizeSignedAngle, clockwiseArc, polarAngleMatchesWedge, snapHandleToNotch, snapArrowToNotch } from './angleSelection.js';
+import { normalizeAngle, clockwiseArc, polarAngleMatchesWedge, snapHandleToNotch, snapArrowToNotch,
+         mirrorAngle, clampHandleAngle, orderedHandleWedge, angleInArrowBand,
+         HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE, DIAL_START_ANGLE, DIAL_VISIBLE_ARC } from './angleSelection.js';
 import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
@@ -2461,7 +2463,7 @@ function initAngleWedge() {
     if (!input || input.value === '') return;
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
-    const angle = normalizeSignedAngle(Math.round(value));
+    const angle = mirrorAngle(Math.round(value));
     if (isInner) wedgeAngleInner = angle;
     else wedgeAngleOuter = angle;
     updateAngleDisplay();
@@ -2498,51 +2500,20 @@ function initAngleWedge() {
     // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
     // Canvas: atan2(dy, dx) gives 0° = right, so add 90 to make 0° = up
     const angle = ((Math.atan2(dy, dx) * (180 / Math.PI) + 90) % 360 + 360) % 360;
+
+    // The removed western half is inert; handles only live in 0°–180°.
+    if (angle > HANDLE_MAX_ANGLE) {
+      dragType = null;
+      isDragging = false;
+      return;
+    }
     
-    // Middle of the clockwise arc from inner to outer (same as drawNormalArrow)
-    const middleAngle = wedgeMiddleAngle();
-    const innerAngle = ((wedgeAngleInner % 360) + 360) % 360;
-    const outerAngle = ((wedgeAngleOuter % 360) + 360) % 360;
-    
-    // Calculate arrow position along its length for better hit detection
-    // Check multiple points along the arrow, not just the tip
-    const arrowLength = radius * 0.6;
-    const canvasAngle = (middleAngle - 90) * (Math.PI / 180);
-    
-    // Check distance to arrow line (from center to arrow tip)
-    // Calculate perpendicular distance from click point to arrow line
-    const arrowEndX = center + arrowLength * Math.cos(canvasAngle);
-    const arrowEndY = center + arrowLength * Math.sin(canvasAngle);
-    
-    // Vector from center to arrow end
-    const arrowVecX = arrowEndX - center;
-    const arrowVecY = arrowEndY - center;
-    const arrowVecLength = Math.sqrt(arrowVecX * arrowVecX + arrowVecY * arrowVecY);
-    
-    // Vector from center to click point
-    const clickVecX = x - center;
-    const clickVecY = y - center;
-    
-    // Project click point onto arrow line
-    const dotProduct = clickVecX * arrowVecX + clickVecY * arrowVecY;
-    const projection = dotProduct / (arrowVecLength * arrowVecLength);
-    
-    // Clamp projection to [0, 1] to stay within arrow line
-    const clampedProjection = Math.max(0, Math.min(1, projection));
-    const closestPointX = center + clampedProjection * arrowVecX;
-    const closestPointY = center + clampedProjection * arrowVecY;
-    
-    // Distance from click point to closest point on arrow line
-    const lineDx = x - closestPointX;
-    const lineDy = y - closestPointY;
-    const lineDistance = Math.sqrt(lineDx * lineDx + lineDy * lineDy);
-    
-    // Large hitbox: 25px around arrow line, or 35px around arrow tip
-    const tipDx = x - arrowEndX;
-    const tipDy = y - arrowEndY;
-    const tipDistance = Math.sqrt(tipDx * tipDx + tipDy * tipDy);
-    
-    if (lineDistance < 25 || tipDistance < 35) {
+    // The arrow owns the middle two-thirds of the wedge's angular span; the
+    // outer sixth on each side belongs to the corresponding handle. This keeps
+    // the arrow grab zone from swallowing the handles on a narrow wedge.
+    const { inner, outer } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
+
+    if (angleInArrowBand(angle, inner, outer)) {
       dragType = 'arrow';
       lastAngle = angle;
     } else if (distance < radius * 0.2) {
@@ -2551,9 +2522,11 @@ function initAngleWedge() {
       lastAngle = angle;
     } else if (distance >= radius * 0.6 && distance <= radius * 1.2) {
       // Clicked near the wedge edges - adjust inner/outer angle
+      const innerAngle = ((wedgeAngleInner % 360) + 360) % 360;
+      const outerAngle = ((wedgeAngleOuter % 360) + 360) % 360;
       const innerDist = angularDistance(angle, innerAngle);
       const outerDist = angularDistance(angle, outerAngle);
-      
+
       dragType = innerDist < outerDist ? 'inner' : 'outer';
       lastAngle = angle;
     }
@@ -2564,7 +2537,9 @@ function initAngleWedge() {
     }
   });
   
-  angleWedgeCanvas.addEventListener('mousemove', (e) => {
+  // Bind move/up to document so the drag keeps tracking the pointer even when
+  // it leaves the canvas, and only ends when the left button is released.
+  document.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
     
     const rect = angleWedgeCanvas.getBoundingClientRect();
@@ -2577,33 +2552,25 @@ function initAngleWedge() {
     // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
     const angle = ((Math.atan2(dy, dx) * (180 / Math.PI) + 90) % 360 + 360) % 360;
     
-    if (dragType === 'rotate') {
+    if (dragType === 'rotate' || dragType === 'arrow') {
       let delta = angle - lastAngle;
       // Handle wrap-around for delta
       if (delta > 180) delta -= 360;
       if (delta < -180) delta += 360;
-      wedgeAngleInner += delta;
-      wedgeAngleOuter += delta;
-      
-      wedgeAngleInner = ((wedgeAngleInner + 180) % 360 + 360) % 360 - 180;
-      wedgeAngleOuter = ((wedgeAngleOuter + 180) % 360 + 360) % 360 - 180;
-    } else if (dragType === 'arrow') {
-      // Dragging the arrow - move both handles equally
-      let delta = angle - lastAngle;
-      // Handle wrap-around for delta
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
-      wedgeAngleInner += delta;
-      wedgeAngleOuter += delta;
-      
-      // Normalize to -180 to 180
-      wedgeAngleInner = ((wedgeAngleInner + 180) % 360 + 360) % 360 - 180;
-      wedgeAngleOuter = ((wedgeAngleOuter + 180) % 360 + 360) % 360 - 180;
+
+      // Rotate both handles together, but stop at the first handle boundary so
+      // neither handle can enter the removed western half.
+      const inner = normalizeAngle(wedgeAngleInner);
+      const outer = normalizeAngle(wedgeAngleOuter);
+      const minDelta = Math.max(HANDLE_MIN_ANGLE - inner, HANDLE_MIN_ANGLE - outer);
+      const maxDelta = Math.min(HANDLE_MAX_ANGLE - inner, HANDLE_MAX_ANGLE - outer);
+      delta = Math.max(minDelta, Math.min(maxDelta, delta));
+      wedgeAngleInner = normalizeAngle(inner + delta);
+      wedgeAngleOuter = normalizeAngle(outer + delta);
     } else if (dragType === 'inner') {
-      // Convert angle to -180 to 180 range
-      wedgeAngleInner = ((angle + 180) % 360 + 360) % 360 - 180;
+      wedgeAngleInner = clampHandleAngle(angle);
     } else if (dragType === 'outer') {
-      wedgeAngleOuter = ((angle + 180) % 360 + 360) % 360 - 180;
+      wedgeAngleOuter = clampHandleAngle(angle);
     }
     
     lastAngle = angle;
@@ -2615,7 +2582,7 @@ function initAngleWedge() {
     _previewAngleFaces();
   });
   
-  angleWedgeCanvas.addEventListener('mouseup', () => {
+  document.addEventListener('mouseup', () => {
     if (isDragging) {
       // Snap to notches only when the drag ends, so the handle moves freely during drag
       snapWedgeToNotches(dragType);
@@ -2628,11 +2595,7 @@ function initAngleWedge() {
     dragType = null;
   });
   
-  angleWedgeCanvas.addEventListener('mouseleave', () => {
-    isDragging = false;
-    wedgeDragging = null;
-    dragType = null;
-  });
+  // No mouseleave handler: leaving the canvas must not cancel the drag.
   
   angleWedgeCanvas.addEventListener('dblclick', () => {
     wedgeAngleInner = 45;
@@ -2647,9 +2610,14 @@ function drawAngleWedge(ctx, center, radius) {
   
   ctx.clearRect(0, 0, size, size);
   
-  // Draw background circle
+  // Draw the visible dial as a 220° sector running 340°→200°, so the 140°
+  // cutout sits symmetrically on the western side, centred on West (270°).
+  const dialStartAngle = (DIAL_START_ANGLE - 90) * (Math.PI / 180);
+  const dialEndAngle = dialStartAngle + DIAL_VISIBLE_ARC * (Math.PI / 180);
   ctx.beginPath();
-  ctx.arc(center, center, radius, 0, Math.PI * 2);
+  ctx.moveTo(center, center);
+  ctx.arc(center, center, radius, dialStartAngle, dialEndAngle, false);
+  ctx.closePath();
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface2').trim();
   ctx.fill();
   ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
@@ -2659,8 +2627,8 @@ function drawAngleWedge(ctx, center, radius) {
   // Draw wedge
   // Coordinate system: 0° = up/top, clockwise. Canvas: 0° = right, clockwise
   // Convert: canvasAngle = wedgeAngle - 90
-  const innerAngle = normalizeAngle(wedgeAngleInner);
-  const arc = clockwiseArc(innerAngle, wedgeAngleOuter);
+  const { inner: innerAngle, outer: outerAngle } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
+  const arc = clockwiseArc(innerAngle, outerAngle);
   const startAngle = (innerAngle - 90) * (Math.PI / 180);
   const endAngle = startAngle + arc * (Math.PI / 180);
   
@@ -2688,6 +2656,8 @@ function drawAngleWedge(ctx, center, radius) {
 }
 
 function drawWedgeHandle(ctx, center, radius, angle) {
+  const normalized = mirrorAngle(angle);
+  if (normalized > HANDLE_MAX_ANGLE) return;
   const handleRadius = 5; // Slightly smaller for 70% size
   const handleDistance = radius * 0.9;
   
@@ -2706,8 +2676,8 @@ function drawWedgeHandle(ctx, center, radius, angle) {
 }
 
 function drawWedgeNotches(ctx, center, radius) {
-  // Notches at cardinal directions: 0°=top, 90°=right, 180°=bottom, 270°=left
-  const notchAngles = [0, 90, 180, 270];
+  // Notches only on the handle range: 0°=top, 90°=right, 180°=bottom.
+  const notchAngles = [0, 90, 180];
   const notchLength = 8;
   
   ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
@@ -2729,11 +2699,10 @@ function drawWedgeNotches(ctx, center, radius) {
 }
 
 function wedgeMiddleAngle() {
-  // The wedge is drawn clockwise from inner to outer; the arrow marks the middle of that arc.
-  const innerAngle = ((wedgeAngleInner % 360) + 360) % 360;
-  const outerAngle = ((wedgeAngleOuter % 360) + 360) % 360;
-  const clockwiseArc = ((outerAngle - innerAngle) % 360 + 360) % 360;
-  return ((innerAngle + clockwiseArc / 2) % 360 + 360) % 360;
+  // On the semicircle, order the handles so the arrow stays in the visible range.
+  const { inner, outer } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
+  const arc = clockwiseArc(inner, outer);
+  return normalizeAngle(inner + arc / 2);
 }
 
 function drawNormalArrow(ctx, center, radius) {
@@ -2779,24 +2748,31 @@ function snapWedgeToNotches(dragType) {
   // The arrow (and whole-wedge rotation) snaps more readily than the handles.
   if (dragType === 'arrow' || dragType === 'rotate') {
     const snapped = snapArrowToNotch(wedgeAngleInner, wedgeAngleOuter);
-    wedgeAngleInner = snapped.inner;
-    wedgeAngleOuter = snapped.outer;
+    const inner = normalizeAngle(snapped.inner);
+    const outer = normalizeAngle(snapped.outer);
+    // Do not snap a handle into the removed western half.
+    if (inner <= HANDLE_MAX_ANGLE && outer <= HANDLE_MAX_ANGLE) {
+      wedgeAngleInner = inner;
+      wedgeAngleOuter = outer;
+    }
   } else if (dragType === 'inner') {
-    wedgeAngleInner = snapHandleToNotch(wedgeAngleInner);
+    const snapped = normalizeAngle(snapHandleToNotch(wedgeAngleInner));
+    if (snapped <= HANDLE_MAX_ANGLE) wedgeAngleInner = snapped;
   } else if (dragType === 'outer') {
-    wedgeAngleOuter = snapHandleToNotch(wedgeAngleOuter);
+    const snapped = normalizeAngle(snapHandleToNotch(wedgeAngleOuter));
+    if (snapped <= HANDLE_MAX_ANGLE) wedgeAngleOuter = snapped;
   }
-  // Keep the applied wedge and its displayed values integer-based.
-  wedgeAngleInner = Math.round(wedgeAngleInner);
-  wedgeAngleOuter = Math.round(wedgeAngleOuter);
+  // Keep the applied wedge and its displayed values integer-based and in range.
+  wedgeAngleInner = Math.round(clampHandleAngle(wedgeAngleInner));
+  wedgeAngleOuter = Math.round(clampHandleAngle(wedgeAngleOuter));
 }
 
 function updateAngleDisplay() {
   if (angleInnerVal && angleOuterVal) {
     // All angles use the consistent coordinate system: 0° = up/top, clockwise
     // Convert from -180 to 180 range to 0-360 display range
-    const innerDisplay = normalizeAngle(wedgeAngleInner);
-    const outerDisplay = normalizeAngle(wedgeAngleOuter);
+    const innerDisplay = mirrorAngle(wedgeAngleInner);
+    const outerDisplay = mirrorAngle(wedgeAngleOuter);
     // Keep the displayed angle values integer-based.
     const format = angle => String(Math.round(angle));
     angleInnerVal.value = format(innerDisplay);
@@ -2805,10 +2781,7 @@ function updateAngleDisplay() {
 }
 
 function getWedgeAngles() {
-  return {
-    inner: wedgeAngleInner,
-    outer: wedgeAngleOuter
-  };
+  return orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
 }
 
 function _canvasNDC(e) {

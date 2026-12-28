@@ -10,6 +10,42 @@ export function normalizeAngle(angle) {
   return ((angle % 360) + 360) % 360;
 }
 
+// The handle dial only exposes the eastern half: 0° (North) through 180° (South).
+export const HANDLE_MIN_ANGLE = 0;
+export const HANDLE_MAX_ANGLE = 180;
+
+// The visible dial is a 220° arc starting at 340° and ending at 200°, so the
+// 140° cutout sits symmetrically on the western side (200°–340°, centred on
+// West). The arc still fully contains the 0°–180° handle range.
+export const DIAL_START_ANGLE = 340;
+export const DIAL_VISIBLE_ARC = 220;
+export const DIAL_CUTOUT_ANGLE = 140;
+
+// Manual entry on the removed western side is mirrored onto the eastern side:
+// 270° (West) becomes 90° (East), and 300° becomes 60°.
+export function mirrorAngle(angle) {
+  const normalized = normalizeAngle(angle);
+  return normalized > HANDLE_MAX_ANGLE ? 360 - normalized : normalized;
+}
+
+// Pointer dragging cannot put a handle in the removed western half. Clamp to
+// the nearest allowed endpoint instead of mirroring the pointer position.
+export function clampHandleAngle(angle) {
+  const normalized = normalizeAngle(angle);
+  if (normalized <= HANDLE_MAX_ANGLE) return normalized;
+  const southDistance = angularDistance(normalized, HANDLE_MAX_ANGLE);
+  const northDistance = angularDistance(normalized, HANDLE_MIN_ANGLE);
+  return southDistance <= northDistance ? HANDLE_MAX_ANGLE : HANDLE_MIN_ANGLE;
+}
+
+// On the semicircle the wedge is the interval between its two handles. Order
+// them so a reversed pair cannot wrap through the removed western half.
+export function orderedHandleWedge(inner, outer) {
+  const a = mirrorAngle(inner);
+  const b = mirrorAngle(outer);
+  return a <= b ? { inner: a, outer: b } : { inner: b, outer: a };
+}
+
 // Clockwise distance from inner to outer, in degrees.
 export function clockwiseArc(inner, outer) {
   return normalizeAngle(outer - inner);
@@ -20,6 +56,23 @@ export function wedgeContainsAngle(inner, outer, angle) {
   const arc = clockwiseArc(inner, outer);
   const offset = normalizeAngle(angle - inner);
   return offset <= arc + 1e-9;
+}
+
+// The arrow's grab zone is the middle two-thirds of the wedge's angular span
+// between the handles. Outside this band the nearer handle is dragged instead,
+// so a narrow wedge never lets the arrow zone swallow the handles.
+export function arrowGrabBand(inner, outer) {
+  const arc = clockwiseArc(inner, outer);
+  return {
+    start: normalizeAngle(inner + arc / 6),
+    width: (arc * 2) / 3,
+  };
+}
+
+// True when the pointer angle falls in the middle two-thirds of the wedge.
+export function angleInArrowBand(angle, inner, outer) {
+  const { start, width } = arrowGrabBand(inner, outer);
+  return wedgeContainsAngle(start, normalizeAngle(start + width), angle);
 }
 
 /**

@@ -2077,8 +2077,8 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
 }
 
-#excl-add-all-btn:hover {
-  border-color: var(--border);
+.excl-btn:hover {
+  border-color: var(--accent-hover);
   color: var(--text);
   background: var(--border);
 }
@@ -2196,9 +2196,9 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 #angle-wedge-canvas {
-  border-radius: 50%;
-  background: var(--surface2);
-  border: 2px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  border: 0;
   cursor: pointer;
 }
 
@@ -2208,11 +2208,6 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   gap: 8px;
   font-size: 11px;
   color: var(--text-muted);
-}
-
-#excl-angle-apply-btn {
-  margin: 0;
-  align-self: flex-start;
 }
 
 /* Colour grid for small color counts (<10 colors) - rows for better vertical space */
