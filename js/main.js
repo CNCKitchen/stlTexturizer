@@ -2443,19 +2443,21 @@ function initAngleWedge() {
   if (!angleWedgeCanvas) return;
   
   const ctx = angleWedgeCanvas.getContext('2d');
-  const size = 126; // 70% of 180
-  const center = size / 2;
-  const radius = size / 2 - 7;
+  const width = 90;
+  const height = 126;
+  const radius = height / 2 - 7;
+  const cx = 27;
+  const cy = height / 2;
   
-  // Update canvas size
-  angleWedgeCanvas.width = size;
-  angleWedgeCanvas.height = size;
+  // Update canvas size (narrower than tall; dial shifted left)
+  angleWedgeCanvas.width = width;
+  angleWedgeCanvas.height = height;
   
   // Initialize display values
   updateAngleDisplay();
   
   // Draw initial wedge
-  drawAngleWedge(ctx, center, radius);
+  drawAngleWedge(ctx, cx, cy, radius);
   
   // Manual numeric entry updates the wedge directly. Unlike pointer dragging,
   // this path never calls snapWedgeToNotches().
@@ -2467,7 +2469,7 @@ function initAngleWedge() {
     if (isInner) wedgeAngleInner = angle;
     else wedgeAngleOuter = angle;
     updateAngleDisplay();
-    drawAngleWedge(ctx, center, radius);
+    drawAngleWedge(ctx, cx, cy, radius);
     _previewAngleFaces();
   };
   if (angleInnerVal) {
@@ -2493,8 +2495,8 @@ function initAngleWedge() {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     
-    const dx = x - center;
-    const dy = y - center;
+    const dx = x - cx;
+    const dy = y - cy;
     const distance = Math.sqrt(dx * dx + dy * dy);
     
     // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
@@ -2546,8 +2548,8 @@ function initAngleWedge() {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     
-    const dx = x - center;
-    const dy = y - center;
+    const dx = x - cx;
+    const dy = y - cy;
     
     // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
     const angle = ((Math.atan2(dy, dx) * (180 / Math.PI) + 90) % 360 + 360) % 360;
@@ -2576,7 +2578,7 @@ function initAngleWedge() {
     lastAngle = angle;
     
     updateAngleDisplay();
-    drawAngleWedge(ctx, center, radius);
+    drawAngleWedge(ctx, cx, cy, radius);
     
     // Update preview in real-time
     _previewAngleFaces();
@@ -2587,7 +2589,7 @@ function initAngleWedge() {
       // Snap to notches only when the drag ends, so the handle moves freely during drag
       snapWedgeToNotches(dragType);
       updateAngleDisplay();
-      drawAngleWedge(ctx, center, radius);
+      drawAngleWedge(ctx, cx, cy, radius);
       _previewAngleFaces();
     }
     isDragging = false;
@@ -2601,22 +2603,20 @@ function initAngleWedge() {
     wedgeAngleInner = 45;
     wedgeAngleOuter = 135;
     updateAngleDisplay();
-    drawAngleWedge(ctx, center, radius);
+    drawAngleWedge(ctx, cx, cy, radius);
   });
 }
 
-function drawAngleWedge(ctx, center, radius) {
-  const size = 126; // 70% of 180
-  
-  ctx.clearRect(0, 0, size, size);
+function drawAngleWedge(ctx, cx, cy, radius) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
   
   // Draw the visible dial as a 220° sector running 340°→200°, so the 140°
   // cutout sits symmetrically on the western side, centred on West (270°).
   const dialStartAngle = (DIAL_START_ANGLE - 90) * (Math.PI / 180);
   const dialEndAngle = dialStartAngle + DIAL_VISIBLE_ARC * (Math.PI / 180);
   ctx.beginPath();
-  ctx.moveTo(center, center);
-  ctx.arc(center, center, radius, dialStartAngle, dialEndAngle, false);
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, radius, dialStartAngle, dialEndAngle, false);
   ctx.closePath();
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface2').trim();
   ctx.fill();
@@ -2633,8 +2633,8 @@ function drawAngleWedge(ctx, center, radius) {
   const endAngle = startAngle + arc * (Math.PI / 180);
   
   ctx.beginPath();
-  ctx.moveTo(center, center);
-  ctx.arc(center, center, radius * 0.8, startAngle, endAngle, false);
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, radius * 0.8, startAngle, endAngle, false);
   ctx.closePath();
   
   const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -2645,17 +2645,17 @@ function drawAngleWedge(ctx, center, radius) {
   ctx.stroke();
   
   // Draw handles
-  drawWedgeHandle(ctx, center, radius, wedgeAngleInner);
-  drawWedgeHandle(ctx, center, radius, wedgeAngleOuter);
+  drawWedgeHandle(ctx, cx, cy, radius, wedgeAngleInner);
+  drawWedgeHandle(ctx, cx, cy, radius, wedgeAngleOuter);
   
   // Draw arrow in the middle between handles to show face normal direction
-  drawNormalArrow(ctx, center, radius);
+  drawNormalArrow(ctx, cx, cy, radius);
   
   // Draw notches
-  drawWedgeNotches(ctx, center, radius);
+  drawWedgeNotches(ctx, cx, cy, radius);
 }
 
-function drawWedgeHandle(ctx, center, radius, angle) {
+function drawWedgeHandle(ctx, cx, cy, radius, angle) {
   const normalized = mirrorAngle(angle);
   if (normalized > HANDLE_MAX_ANGLE) return;
   const handleRadius = 5; // Slightly smaller for 70% size
@@ -2663,8 +2663,8 @@ function drawWedgeHandle(ctx, center, radius, angle) {
   
   // Coordinate system: 0° = up/top, clockwise. Convert to canvas: canvasAngle = angle - 90
   const canvasAngle = (angle - 90) * (Math.PI / 180);
-  const x = center + handleDistance * Math.cos(canvasAngle);
-  const y = center + handleDistance * Math.sin(canvasAngle);
+  const x = cx + handleDistance * Math.cos(canvasAngle);
+  const y = cy + handleDistance * Math.sin(canvasAngle);
   
   ctx.beginPath();
   ctx.arc(x, y, handleRadius, 0, Math.PI * 2);
@@ -2675,7 +2675,7 @@ function drawWedgeHandle(ctx, center, radius, angle) {
   ctx.stroke();
 }
 
-function drawWedgeNotches(ctx, center, radius) {
+function drawWedgeNotches(ctx, cx, cy, radius) {
   // Notches only on the handle range: 0°=top, 90°=right, 180°=bottom.
   const notchAngles = [0, 90, 180];
   const notchLength = 8;
@@ -2686,10 +2686,10 @@ function drawWedgeNotches(ctx, center, radius) {
   for (const angle of notchAngles) {
     // Convert to canvas coordinates: canvasAngle = angle - 90
     const canvasAngle = (angle - 90) * (Math.PI / 180);
-    const x1 = center + (radius - notchLength) * Math.cos(canvasAngle);
-    const y1 = center + (radius - notchLength) * Math.sin(canvasAngle);
-    const x2 = center + radius * Math.cos(canvasAngle);
-    const y2 = center + radius * Math.sin(canvasAngle);
+    const x1 = cx + (radius - notchLength) * Math.cos(canvasAngle);
+    const y1 = cy + (radius - notchLength) * Math.sin(canvasAngle);
+    const x2 = cx + radius * Math.cos(canvasAngle);
+    const y2 = cy + radius * Math.sin(canvasAngle);
     
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -2705,7 +2705,7 @@ function wedgeMiddleAngle() {
   return normalizeAngle(inner + arc / 2);
 }
 
-function drawNormalArrow(ctx, center, radius) {
+function drawNormalArrow(ctx, cx, cy, radius) {
   // Middle of the clockwise arc from inner to outer (matches the drawn wedge)
   const middleAngle = wedgeMiddleAngle();
   
@@ -2715,12 +2715,12 @@ function drawNormalArrow(ctx, center, radius) {
   
   // Convert middle angle to canvas coordinates: canvas angle = middleAngle - 90
   const canvasAngle = (middleAngle - 90) * (Math.PI / 180);
-  const x = center + arrowLength * Math.cos(canvasAngle);
-  const y = center + arrowLength * Math.sin(canvasAngle);
+  const x = cx + arrowLength * Math.cos(canvasAngle);
+  const y = cy + arrowLength * Math.sin(canvasAngle);
   
   // Draw arrow line
   ctx.beginPath();
-  ctx.moveTo(center, center);
+  ctx.moveTo(cx, cy);
   ctx.lineTo(x, y);
   ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   ctx.lineWidth = 2;
