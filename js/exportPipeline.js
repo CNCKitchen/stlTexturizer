@@ -258,8 +258,8 @@ export async function runExportPipeline(rawInput, onEvent = () => {}, shouldAbor
         : new Int32Array(subdivided.attributes.position.count / 3);
       const reg = regularizeMesh(subdivided, regParents, settings.refineLength, regularizeOpts);
       subdivided.dispose();
-      const exclAttr = reg.geometry.attributes.excludeWeight;
-      const secondPassWeights = exclAttr ? exclAttr.array : null;
+      const maskAttr = reg.geometry.attributes.excludeWeight;
+      const secondPassWeights = maskAttr ? maskAttr.array : null;
       const { geometry: resub, faceParentId: resubParents } = await subdivide(
         reg.geometry, settings.refineLength * settings.regularizeSecondPassMul,
         (p, triCount, longestEdge) => onEvent('subdivide2', p, { triCount, longestEdge }),

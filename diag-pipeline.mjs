@@ -176,8 +176,8 @@ console.log('after subdivide1:', stats(subdivided));
 if (settings.regularizeEnabled) {
   const reg = regularizeMesh(subdivided, new Int32Array(subdivided.attributes.position.count/3), settings.refineLength, _regularizeOpts());
   subdivided.dispose();
-  const exclAttr = reg.geometry.attributes.excludeWeight;
-  const w2 = exclAttr ? exclAttr.array : null;
+  const maskAttr = reg.geometry.attributes.excludeWeight;
+  const w2 = maskAttr ? maskAttr.array : null;
   const { geometry: resub } = await subdivide(reg.geometry, settings.refineLength*settings.regularizeSecondPassMul, null, w2, { fast:false });
   reg.geometry.dispose();
   subdivided = resub;

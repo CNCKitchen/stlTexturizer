@@ -474,42 +474,42 @@ const harvestTolRow          = document.getElementById('harvest-tol-row');
 const preserveUntexturedChk  = document.getElementById('preserve-untextured-chk');
 
 // ── Exclusion panel DOM refs ──────────────────────────────────────────────────
-const exclBrushBtn        = document.getElementById('excl-brush-btn');
-const exclBucketBtn       = document.getElementById('excl-bucket-btn');
-const exclBrushTypeRow    = document.getElementById('excl-brush-type-row');
-const exclBrushSingleBtn  = document.getElementById('excl-brush-single');
-const exclBrushRadiusBtn  = document.getElementById('excl-brush-radius-btn');
-const exclBrushModeRow    = document.getElementById('excl-brush-mode-row');
-const exclBrushStandardBtn  = document.getElementById('excl-brush-standard');
-const exclBrushPrecisionBtn = document.getElementById('excl-brush-precision');
-const exclRadiusRow       = document.getElementById('excl-radius-row');
-const exclBrushRadiusSlider = document.getElementById('excl-brush-radius-slider');
-const exclBrushRadiusVal    = document.getElementById('excl-brush-radius-val');
-const exclHardnessRow       = document.getElementById('excl-hardness-row');
-const exclBrushHardnessSlider = document.getElementById('excl-brush-hardness-slider');
-const exclBrushHardnessVal    = document.getElementById('excl-brush-hardness-val');
-const exclThresholdRow    = document.getElementById('excl-threshold-row');
-const exclThresholdSlider = document.getElementById('excl-threshold-slider');
-const exclThresholdVal    = document.getElementById('excl-threshold-val');
-const exclCount           = document.getElementById('excl-count');
-const exclAddAllBtn       = document.getElementById('excl-add-all-btn');
-const exclClearBtn        = document.getElementById('excl-clear-btn');
-const exclModeAddBtn      = document.getElementById('excl-mode-add');
-const exclModeRemoveBtn   = document.getElementById('excl-mode-remove');
-const exclSectionHeading  = document.getElementById('excl-section-heading');
-const exclHint            = document.getElementById('excl-hint');
-const exclColorRow        = document.getElementById('excl-color-row');
-const exclColorPicker     = document.getElementById('excl-color-picker');
-const exclColorToggle     = document.getElementById('excl-color-toggle');
-const exclColorSwatch     = document.getElementById('excl-color-swatch');
-const exclColorValue      = document.getElementById('excl-color-value');
-const exclColorMenu       = document.getElementById('excl-color-menu');
-const exclColorAddBtn     = document.getElementById('excl-color-add-btn');
-const exclColorBtn        = document.getElementById('excl-color-btn');
-const exclColorGrid       = document.getElementById('excl-color-grid');
-const exclAngleBtn        = document.getElementById('excl-angle-btn');
-const exclAngleRow        = document.getElementById('excl-angle-row');
-const exclAngleApplyBtn   = document.getElementById('excl-angle-apply-btn');
+const maskBrushBtn        = document.getElementById('mask-brush-btn');
+const maskBucketBtn       = document.getElementById('mask-bucket-btn');
+const maskBrushTypeRow    = document.getElementById('mask-brush-type-row');
+const maskBrushSingleBtn  = document.getElementById('mask-brush-single');
+const maskBrushRadiusBtn  = document.getElementById('mask-brush-radius-btn');
+const maskBrushModeRow    = document.getElementById('mask-brush-mode-row');
+const maskBrushStandardBtn  = document.getElementById('mask-brush-standard');
+const maskBrushPrecisionBtn = document.getElementById('mask-brush-precision');
+const maskRadiusRow       = document.getElementById('mask-radius-row');
+const maskBrushRadiusSlider = document.getElementById('mask-brush-radius-slider');
+const maskBrushRadiusVal    = document.getElementById('mask-brush-radius-val');
+const maskHardnessRow       = document.getElementById('mask-hardness-row');
+const maskBrushHardnessSlider = document.getElementById('mask-brush-hardness-slider');
+const maskBrushHardnessVal    = document.getElementById('mask-brush-hardness-val');
+const maskThresholdRow    = document.getElementById('mask-threshold-row');
+const maskThresholdSlider = document.getElementById('mask-threshold-slider');
+const maskThresholdVal    = document.getElementById('mask-threshold-val');
+const maskCount           = document.getElementById('mask-count');
+const maskAddAllBtn       = document.getElementById('mask-add-all-btn');
+const maskClearBtn        = document.getElementById('mask-clear-btn');
+const maskModeAddBtn      = document.getElementById('mask-mode-add');
+const maskModeRemoveBtn   = document.getElementById('mask-mode-remove');
+const maskSectionHeading  = document.getElementById('mask-section-heading');
+const maskHint            = document.getElementById('mask-hint');
+const maskColorRow        = document.getElementById('mask-color-row');
+const maskColorPicker     = document.getElementById('mask-color-picker');
+const maskColorToggle     = document.getElementById('mask-color-toggle');
+const maskColorSwatch     = document.getElementById('mask-color-swatch');
+const maskColorValue      = document.getElementById('mask-color-value');
+const maskColorMenu       = document.getElementById('mask-color-menu');
+const maskColorAddBtn     = document.getElementById('mask-color-add-btn');
+const maskColorBtn        = document.getElementById('mask-color-btn');
+const maskColorGrid       = document.getElementById('mask-color-grid');
+const maskAngleBtn        = document.getElementById('mask-angle-btn');
+const maskAngleRow        = document.getElementById('mask-angle-row');
+const maskAngleApplyBtn   = document.getElementById('mask-angle-apply-btn');
 const angleWedgeCanvas    = document.getElementById('angle-wedge-canvas');
 const angleInnerVal       = document.getElementById('angle-inner-val');
 const angleOuterVal       = document.getElementById('angle-outer-val');
@@ -1954,11 +1954,11 @@ function wireEvents() {
 
   // ── Exclusion tool wiring ─────────────────────────────────────────────────
 
-  exclBrushBtn.addEventListener('click', () => setExclusionTool('brush'));
-  exclBucketBtn.addEventListener('click', () => setExclusionTool('bucket'));
-  exclColorBtn.addEventListener('click', () => setExclusionTool('color'));
-  exclAngleBtn.addEventListener('click', () => setExclusionTool('angle'));
-  exclAngleApplyBtn.addEventListener('click', _applyAngleFaces);
+  maskBrushBtn.addEventListener('click', () => setExclusionTool('brush'));
+  maskBucketBtn.addEventListener('click', () => setExclusionTool('bucket'));
+  maskColorBtn.addEventListener('click', () => setExclusionTool('color'));
+  maskAngleBtn.addEventListener('click', () => setExclusionTool('angle'));
+  maskAngleApplyBtn.addEventListener('click', _applyAngleFaces);
 
   // ── Angle wedge control ─────────────────────────────────────────────────
   initAngleWedge();
@@ -1970,12 +1970,12 @@ function wireEvents() {
       // Visual feedback: highlight the opposite mode button and remove active from current
       if (selectionMode) {
         // In Remove mode, Shift means Add - highlight Add button, remove active from Remove
-        exclModeRemoveBtn.classList.remove('active');
-        exclModeAddBtn.classList.add('shift-active');
+        maskModeRemoveBtn.classList.remove('active');
+        maskModeAddBtn.classList.add('shift-active');
       } else {
         // In Add mode, Shift means Remove - highlight Remove button, remove active from Add
-        exclModeAddBtn.classList.remove('active');
-        exclModeRemoveBtn.classList.add('shift-active');
+        maskModeAddBtn.classList.remove('active');
+        maskModeRemoveBtn.classList.add('shift-active');
       }
     }
   });
@@ -1983,35 +1983,35 @@ function wireEvents() {
     if (e.key === 'Shift') {
       eraseMode = false;
       // Remove visual feedback and restore active states
-      exclModeAddBtn.classList.remove('shift-active');
-      exclModeRemoveBtn.classList.remove('shift-active');
+      maskModeAddBtn.classList.remove('shift-active');
+      maskModeRemoveBtn.classList.remove('shift-active');
       // Restore the correct active state based on current mode
       if (selectionMode) {
-        exclModeRemoveBtn.classList.add('active');
+        maskModeRemoveBtn.classList.add('active');
       } else {
-        exclModeAddBtn.classList.add('active');
+        maskModeAddBtn.classList.add('active');
       }
     }
   });
 
-  exclBrushSingleBtn.addEventListener('click', () => {
+  maskBrushSingleBtn.addEventListener('click', () => {
     brushIsRadius = false;
-    exclBrushSingleBtn.classList.add('active');
-    exclBrushRadiusBtn.classList.remove('active');
-    exclBrushModeRow.classList.add('hidden');
-    exclRadiusRow.classList.add('hidden');
-    exclHardnessRow.classList.add('hidden');
+    maskBrushSingleBtn.classList.add('active');
+    maskBrushRadiusBtn.classList.remove('active');
+    maskBrushModeRow.classList.add('hidden');
+    maskRadiusRow.classList.add('hidden');
+    maskHardnessRow.classList.add('hidden');
     canvas.style.cursor = exclusionTool ? 'crosshair' : '';
     brushCursorEl.style.display = 'none';
   });
 
-  exclBrushRadiusBtn.addEventListener('click', () => {
+  maskBrushRadiusBtn.addEventListener('click', () => {
     brushIsRadius = true;
-    exclBrushRadiusBtn.classList.add('active');
-    exclBrushSingleBtn.classList.remove('active');
-    if (exclusionTool === 'brush') exclBrushModeRow.classList.remove('hidden');
-    if (exclusionTool === 'brush') exclRadiusRow.classList.remove('hidden');
-    if (exclusionTool === 'brush' && brushPrecision) exclHardnessRow.classList.remove('hidden');
+    maskBrushRadiusBtn.classList.add('active');
+    maskBrushSingleBtn.classList.remove('active');
+    if (exclusionTool === 'brush') maskBrushModeRow.classList.remove('hidden');
+    if (exclusionTool === 'brush') maskRadiusRow.classList.remove('hidden');
+    if (exclusionTool === 'brush' && brushPrecision) maskHardnessRow.classList.remove('hidden');
     if (exclusionTool === 'brush') canvas.style.cursor = 'none';
   });
 
@@ -2019,36 +2019,36 @@ function wireEvents() {
   // stroke and is the only mode with a soft edge.
   const setBrushPrecision = (on) => {
     brushPrecision = on;
-    exclBrushStandardBtn.classList.toggle('active', !on);
-    exclBrushPrecisionBtn.classList.toggle('active', on);
-    exclHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && on));
+    maskBrushStandardBtn.classList.toggle('active', !on);
+    maskBrushPrecisionBtn.classList.toggle('active', on);
+    maskHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && on));
     updateBrushCursorHardness();
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
   };
-  exclBrushStandardBtn.addEventListener('click', () => setBrushPrecision(false));
-  exclBrushPrecisionBtn.addEventListener('click', () => setBrushPrecision(true));
+  maskBrushStandardBtn.addEventListener('click', () => setBrushPrecision(false));
+  maskBrushPrecisionBtn.addEventListener('click', () => setBrushPrecision(true));
 
-  exclBrushRadiusSlider.addEventListener('input', () => {
-    brushRadius = parseFloat(exclBrushRadiusSlider.value) / 2;
-    exclBrushRadiusVal.value = parseFloat(exclBrushRadiusSlider.value);
+  maskBrushRadiusSlider.addEventListener('input', () => {
+    brushRadius = parseFloat(maskBrushRadiusSlider.value) / 2;
+    maskBrushRadiusVal.value = parseFloat(maskBrushRadiusSlider.value);
   });
-  exclBrushRadiusSlider.addEventListener('dblclick', () => {
-    exclBrushRadiusSlider.value = exclBrushRadiusSlider.defaultValue;
-    brushRadius = parseFloat(exclBrushRadiusSlider.value) / 2;
-    exclBrushRadiusVal.value = parseFloat(exclBrushRadiusSlider.value);
+  maskBrushRadiusSlider.addEventListener('dblclick', () => {
+    maskBrushRadiusSlider.value = maskBrushRadiusSlider.defaultValue;
+    brushRadius = parseFloat(maskBrushRadiusSlider.value) / 2;
+    maskBrushRadiusVal.value = parseFloat(maskBrushRadiusSlider.value);
   });
-  exclBrushRadiusVal.addEventListener('change', () => {
-    let diam = Math.max(0.2, Math.min(100, parseFloat(exclBrushRadiusVal.value) || 10));
+  maskBrushRadiusVal.addEventListener('change', () => {
+    let diam = Math.max(0.2, Math.min(100, parseFloat(maskBrushRadiusVal.value) || 10));
     brushRadius = diam / 2;
-    exclBrushRadiusSlider.value = diam;
-    exclBrushRadiusVal.value = diam;
+    maskBrushRadiusSlider.value = diam;
+    maskBrushRadiusVal.value = diam;
   });
-  addFineWheelSupport(exclBrushRadiusVal, (v) => {
+  addFineWheelSupport(maskBrushRadiusVal, (v) => {
     const diam = Math.max(0.2, Math.min(100, v));
     brushRadius = diam / 2;
-    exclBrushRadiusSlider.value = diam;
-    exclBrushRadiusVal.value = diam;
+    maskBrushRadiusSlider.value = diam;
+    maskBrushRadiusVal.value = diam;
   });
 
   // Hardness (percent in the UI, 0–1 internally). The brush refines the mesh
@@ -2056,40 +2056,40 @@ function wireEvents() {
   const setHardness = (pct) => {
     pct = Math.max(0, Math.min(100, Math.round(pct)));
     brushHardness = pct / 100;
-    exclBrushHardnessSlider.value = pct;
-    exclBrushHardnessVal.value = pct;
+    maskBrushHardnessSlider.value = pct;
+    maskBrushHardnessVal.value = pct;
     updateBrushCursorHardness();
   };
-  exclBrushHardnessSlider.addEventListener('input', () => setHardness(parseFloat(exclBrushHardnessSlider.value)));
-  exclBrushHardnessSlider.addEventListener('dblclick', () => setHardness(parseFloat(exclBrushHardnessSlider.defaultValue)));
-  exclBrushHardnessVal.addEventListener('change', () => {
-    const v = parseFloat(exclBrushHardnessVal.value);
-    setHardness(Number.isFinite(v) ? v : parseFloat(exclBrushHardnessSlider.defaultValue));
+  maskBrushHardnessSlider.addEventListener('input', () => setHardness(parseFloat(maskBrushHardnessSlider.value)));
+  maskBrushHardnessSlider.addEventListener('dblclick', () => setHardness(parseFloat(maskBrushHardnessSlider.defaultValue)));
+  maskBrushHardnessVal.addEventListener('change', () => {
+    const v = parseFloat(maskBrushHardnessVal.value);
+    setHardness(Number.isFinite(v) ? v : parseFloat(maskBrushHardnessSlider.defaultValue));
   });
-  addFineWheelSupport(exclBrushHardnessVal, (v) => setHardness(v));
+  addFineWheelSupport(maskBrushHardnessVal, (v) => setHardness(v));
   updateBrushCursorHardness();
 
-  exclThresholdSlider.addEventListener('input', () => {
-    setBucketThreshold(exclThresholdSlider.value);
+  maskThresholdSlider.addEventListener('input', () => {
+    setBucketThreshold(maskThresholdSlider.value);
   });
-  exclThresholdSlider.addEventListener('dblclick', () => {
-    setBucketThreshold(exclThresholdSlider.defaultValue);
+  maskThresholdSlider.addEventListener('dblclick', () => {
+    setBucketThreshold(maskThresholdSlider.defaultValue);
     _autoSaveSettings();
   });
-  exclThresholdVal.addEventListener('change', () => {
-    setBucketThreshold(exclThresholdVal.value);
+  maskThresholdVal.addEventListener('change', () => {
+    setBucketThreshold(maskThresholdVal.value);
   });
-  addFineWheelSupport(exclThresholdVal, (v) => {
+  addFineWheelSupport(maskThresholdVal, (v) => {
     setBucketThreshold(v);
     _autoSaveSettings();
   });
 
-  exclClearBtn.addEventListener('click', () => {
+  maskClearBtn.addEventListener('click', () => {
     if (paintTree) paintTree.clearLayer(_activeSlot());
     refreshExclusionOverlay();
   });
 
-  exclAddAllBtn.addEventListener('click', () => {
+  maskAddAllBtn.addEventListener('click', () => {
     if (!paintTree || !currentGeometry) return;
     const faces = Array.from({ length: paintTree.baseTriCount }, (_, face) => face);
     paintTree.paintFaces(_activeSlot(), faces, false);
@@ -2100,17 +2100,17 @@ function wireEvents() {
   });
 
   // 3MF colour selection: clicking a colour directly adds/removes faces
-  exclColorToggle.addEventListener('click', (e) => { e.stopPropagation(); _toggleColorMenu(); });
+  maskColorToggle.addEventListener('click', (e) => { e.stopPropagation(); _toggleColorMenu(); });
   document.addEventListener('click', (e) => {
     // Clicking anywhere outside the picker closes the menu.
-    if (_colorMenuOpen && !exclColorPicker.contains(e.target)) _closeColorMenu();
+    if (_colorMenuOpen && !maskColorPicker.contains(e.target)) _closeColorMenu();
   });
 
   // Clicking a mask-mode button pre-selects the fill tool so painting can
   // start without an extra click (an already-active brush is kept). Only the
   // buttons do this — programmatic setSelectionMode() calls (project load,
   // session restore) must not activate a paint tool.
-  exclModeAddBtn.addEventListener('click', () => {
+  maskModeAddBtn.addEventListener('click', () => {
     const tool = exclusionTool; // changing the mode drops the active tool
     maskModeChosen = true;
     setSelectionMode(false);   // early-returns if already add…
@@ -2118,7 +2118,7 @@ function wireEvents() {
     // Restore the tool that was active before the mode switch.
     if (!exclusionTool) setExclusionTool(tool || 'bucket');
   });
-  exclModeRemoveBtn.addEventListener('click', () => {
+  maskModeRemoveBtn.addEventListener('click', () => {
     const tool = exclusionTool;
     maskModeChosen = true;
     setSelectionMode(true);
@@ -2319,11 +2319,11 @@ function setSelectionMode(include, { clear = true } = {}) {
   if (!include) maskModeChosen = true;
   updateMaskModeButtons();
   if (exclusionTool) setExclusionTool(null);
-  // NOTE: exclSectionHeading and exclHint elements don't exist in current HTML
-  // exclSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
-  // exclHint.textContent = selectionMode
-  //   ? t('excl.hintRemove')
-  //   : t('excl.hintAdd');
+  // NOTE: maskSectionHeading and maskHint elements don't exist in current HTML
+  // maskSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
+  // maskHint.textContent = selectionMode
+  //   ? t('mask.hintRemove')
+  //   : t('mask.hintAdd');
   // NOTE: We no longer clear the layer's paint when switching modes.
   // The selection persists across mode switches, allowing users to add faces
   // in "Add" mode and then switch to "Remove" mode to subtract faces.
@@ -2340,10 +2340,10 @@ function updateMaskModeButtons() {
   _updateColorAddButton();
   const addOn = maskModeChosen && !selectionMode;
   const removeOn = maskModeChosen && selectionMode;
-  exclModeAddBtn.classList.toggle('active', addOn);
-  exclModeRemoveBtn.classList.toggle('active', removeOn);
-  exclModeAddBtn.setAttribute('aria-pressed', String(addOn));
-  exclModeRemoveBtn.setAttribute('aria-pressed', String(removeOn));
+  maskModeAddBtn.classList.toggle('active', addOn);
+  maskModeRemoveBtn.classList.toggle('active', removeOn);
+  maskModeAddBtn.setAttribute('aria-pressed', String(addOn));
+  maskModeRemoveBtn.setAttribute('aria-pressed', String(removeOn));
 }
 
 function setExclusionTool(tool) {
@@ -2372,25 +2372,25 @@ function setExclusionTool(tool) {
     dispPreviewToggle.checked = false;
     toggleDisplacementPreview(false);
   }
-  exclBrushBtn.classList.toggle('active', exclusionTool === 'brush');
-  exclBrushBtn.setAttribute('aria-pressed', String(exclusionTool === 'brush'));
-  exclBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
-  exclBucketBtn.setAttribute('aria-pressed', String(exclusionTool === 'bucket'));
-  exclColorBtn.classList.toggle('active', exclusionTool === 'color');
-  exclColorBtn.setAttribute('aria-pressed', String(exclusionTool === 'color'));
-  exclAngleBtn.classList.toggle('active', exclusionTool === 'angle');
-  exclAngleBtn.setAttribute('aria-pressed', String(exclusionTool === 'angle'));
+  maskBrushBtn.classList.toggle('active', exclusionTool === 'brush');
+  maskBrushBtn.setAttribute('aria-pressed', String(exclusionTool === 'brush'));
+  maskBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
+  maskBucketBtn.setAttribute('aria-pressed', String(exclusionTool === 'bucket'));
+  maskColorBtn.classList.toggle('active', exclusionTool === 'color');
+  maskColorBtn.setAttribute('aria-pressed', String(exclusionTool === 'color'));
+  maskAngleBtn.classList.toggle('active', exclusionTool === 'angle');
+  maskAngleBtn.setAttribute('aria-pressed', String(exclusionTool === 'angle'));
   
   // Show brush-type row only while brush is active
-  exclBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
+  maskBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
   // Show radius row only while brush + radius mode is active
-  exclBrushModeRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  exclRadiusRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  exclHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && brushPrecision));
+  maskBrushModeRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
+  maskRadiusRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
+  maskHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && brushPrecision));
   // Show threshold row only while bucket is active
-  exclThresholdRow.classList.toggle('hidden', exclusionTool !== 'bucket');
+  maskThresholdRow.classList.toggle('hidden', exclusionTool !== 'bucket');
   // Show angle row only while angle tool is active
-  exclAngleRow.classList.toggle('hidden', exclusionTool !== 'angle');
+  maskAngleRow.classList.toggle('hidden', exclusionTool !== 'angle');
   // Keep the colour row and palette overlay synchronized with the tool.
   _updateFaceColorRow();
   
@@ -4111,19 +4111,19 @@ function handlePlaceOnFaceClick(e) {
   exclusionTool     = null;
   eraseMode         = false;
   isPainting        = false;
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclColorBtn.classList.remove('active');
-  exclColorBtn.setAttribute('aria-pressed', 'false');
-  exclColorRow.classList.add('hidden');
-  exclAngleBtn.classList.remove('active');
-  exclAngleBtn.setAttribute('aria-pressed', 'false');
-  exclAngleRow.classList.add('hidden');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
@@ -4332,9 +4332,9 @@ function refreshExclusionOverlay() {
   const { faces: n, softVertices } = paintTree.countPainted(_activeSlot());
   // The paint tree stores the selection in both modes, so the count is the
   // number of selected faces regardless of Add/Remove.
-  let countText = t(n === 1 ? 'excl.faceSelected' : 'excl.facesSelected', { n: n.toLocaleString() });
-  if (softVertices > 0) countText += '\u00b7' + t('excl.softVertices', { n: softVertices.toLocaleString() });
-  exclCount.textContent = countText;
+  let countText = t(n === 1 ? 'mask.faceSelected' : 'mask.facesSelected', { n: n.toLocaleString() });
+  if (softVertices > 0) countText += '\u00b7' + t('mask.softVertices', { n: softVertices.toLocaleString() });
+  maskCount.textContent = countText;
 
   // A split or merge changes the mesh the viewer shows; the paint itself is
   // an attribute update.
@@ -4416,14 +4416,14 @@ function _updateFaceColorRow() {
     _selectedColorIdx = -1;
     _hoveredColorIdx = -1;
     _colorMenuOpen = false;
-    exclColorMenu.classList.add('hidden');
-    exclColorMenu.innerHTML = '';
-    exclColorSwatch.style.background = '';
-    exclColorValue.textContent = '';
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclColorRow.classList.add('hidden');
-    exclColorBtn.classList.add('hidden');   // Hide the button when no colors
+    maskColorMenu.classList.add('hidden');
+    maskColorMenu.innerHTML = '';
+    maskColorSwatch.style.background = '';
+    maskColorValue.textContent = '';
+    maskColorBtn.classList.remove('active');
+    maskColorBtn.setAttribute('aria-pressed', 'false');
+    maskColorRow.classList.add('hidden');
+    maskColorBtn.classList.add('hidden');   // Hide the button when no colors
     _faceColorOverlayGeo = null;
     _faceColorOverlayVerts = -1;
     setHoverPreview(null);
@@ -4435,20 +4435,20 @@ function _updateFaceColorRow() {
   if (!used.length) { hide(); return; }
   
   // Show the button when there are colors
-  exclColorBtn.classList.remove('hidden');
+  maskColorBtn.classList.remove('hidden');
   
   // Build the dropdown menu (for >= 10 colors)
   const frag = document.createDocumentFragment();
   for (const c of used) {
     const item = document.createElement('div');
-    item.className = 'excl-color-item';
+    item.className = 'mask-color-item';
     item.title = _faceColorHex(c);
     const swatch = document.createElement('span');
-    swatch.className = 'excl-color-item-swatch';
+    swatch.className = 'mask-color-item-swatch';
     swatch.style.background = _faceColorRGB(c);
     const label = document.createElement('span');
-    label.className = 'excl-color-item-text';
-    label.textContent = t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
+    label.className = 'mask-color-item-text';
+    label.textContent = t('mask.colorFaceCount', { n: counts[c].toLocaleString() });
     item.appendChild(swatch);
     item.appendChild(label);
     item.addEventListener('click', () => _selectFaceColor(c));
@@ -4456,24 +4456,24 @@ function _updateFaceColorRow() {
     item.addEventListener('mouseleave', () => _previewFaceColor(-1));
     frag.appendChild(item);
   }
-  exclColorMenu.innerHTML = '';
-  exclColorMenu.appendChild(frag);
+  maskColorMenu.innerHTML = '';
+  maskColorMenu.appendChild(frag);
   
   // Build the grid (for < 10 colors)
   if (used.length < 10) {
     const gridFrag = document.createDocumentFragment();
     for (const c of used) {
       const item = document.createElement('div');
-      item.className = 'excl-color-grid-item';
+      item.className = 'mask-color-grid-item';
       if (c === _selectedColorIdx) item.classList.add('selected');
       item.title = _faceColorHex(c);
       
       const swatch = document.createElement('div');
-      swatch.className = 'excl-color-grid-item-swatch';
+      swatch.className = 'mask-color-grid-item-swatch';
       swatch.style.background = _faceColorRGB(c);
       
       const count = document.createElement('div');
-      count.className = 'excl-color-grid-item-count';
+      count.className = 'mask-color-grid-item-count';
       count.textContent = counts[c].toLocaleString();
       
       item.appendChild(swatch);
@@ -4483,24 +4483,24 @@ function _updateFaceColorRow() {
       item.addEventListener('mouseleave', () => _previewFaceColor(-1));
       gridFrag.appendChild(item);
     }
-    exclColorGrid.innerHTML = '';
-    exclColorGrid.appendChild(gridFrag);
-    exclColorGrid.classList.remove('hidden');
-    exclColorPicker.classList.add('hidden');  // Hide dropdown when grid is shown
+    maskColorGrid.innerHTML = '';
+    maskColorGrid.appendChild(gridFrag);
+    maskColorGrid.classList.remove('hidden');
+    maskColorPicker.classList.add('hidden');  // Hide dropdown when grid is shown
   } else {
-    exclColorGrid.classList.add('hidden');
-    exclColorPicker.classList.remove('hidden');
+    maskColorGrid.classList.add('hidden');
+    maskColorPicker.classList.remove('hidden');
   }
 
   if (!(exclusionTool === 'color')) {
     _selectedColorIdx = -1;
     _hoveredColorIdx = -1;
     _colorMenuOpen = false;
-    exclColorMenu.classList.add('hidden');
-    exclColorSwatch.style.background = '';
-    exclColorValue.textContent = '';
+    maskColorMenu.classList.add('hidden');
+    maskColorSwatch.style.background = '';
+    maskColorValue.textContent = '';
   }
-  exclColorRow.classList.toggle('hidden', !(exclusionTool === 'color'));
+  maskColorRow.classList.toggle('hidden', !(exclusionTool === 'color'));
   _updateColorAddButton();
   _refreshFaceColorOverlay();
 }
@@ -4524,14 +4524,14 @@ function _faceColorRGB(idx) {
 /** Close the colour menu and clear any hover highlight. */
 function _closeColorMenu() {
   _colorMenuOpen = false;
-  exclColorMenu.classList.add('hidden');
+  maskColorMenu.classList.add('hidden');
   _previewFaceColor(-1);
 }
 
 /** Open or close the colour menu. */
 function _toggleColorMenu() {
   _colorMenuOpen = !_colorMenuOpen;
-  exclColorMenu.classList.toggle('hidden', !_colorMenuOpen);
+  maskColorMenu.classList.toggle('hidden', !_colorMenuOpen);
   if (!_colorMenuOpen) _previewFaceColor(-1);
 }
 
@@ -4539,7 +4539,7 @@ function _toggleColorMenu() {
 function _selectFaceColor(c) {
   _selectedColorIdx = c;
   _colorMenuOpen = false;
-  exclColorMenu.classList.add('hidden');
+  maskColorMenu.classList.add('hidden');
   
   // Apply the colour to the selection
   const fc = currentFaceColors;
@@ -4557,10 +4557,10 @@ function _selectFaceColor(c) {
   updatePreview();
   
   // Update the swatch and value display
-  exclColorSwatch.style.background = _faceColorRGB(c);
+  maskColorSwatch.style.background = _faceColorRGB(c);
   const counts = countColors(fc.perFace, fc.colorCount);
-  exclColorValue.textContent =
-    t('excl.colorFaceCount', { n: counts[c].toLocaleString() });
+  maskColorValue.textContent =
+    t('mask.colorFaceCount', { n: counts[c].toLocaleString() });
   
   // Preview the applied faces
   _previewFaceColor(c);
@@ -4971,24 +4971,24 @@ function loadDefaultCube() {
   if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
   rotateAngles = { x: 0, y: 0, z: 0 };
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclColorBtn.classList.remove('active');
-  exclColorBtn.setAttribute('aria-pressed', 'false');
-  exclColorRow.classList.add('hidden');
-  exclAngleBtn.classList.remove('active');
-  exclAngleBtn.setAttribute('aria-pressed', 'false');
-  exclAngleRow.classList.add('hidden');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
   setExclusionOverlay(null);
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
-  exclCount.textContent = t('excl.initExcluded');
+  maskCount.textContent = t('mask.initExcluded');
 
   const adjData = buildAdjacency(geo);
   triangleAdjacency = adjData.adjacency;
@@ -5202,24 +5202,24 @@ async function handleModelFile(file, stepSettings = null) {
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     rotateAngles = { x: 0, y: 0, z: 0 };
     rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-    exclBrushBtn.classList.remove('active');
-    exclBucketBtn.classList.remove('active');
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclColorRow.classList.add('hidden');
-    exclAngleBtn.classList.remove('active');
-    exclAngleBtn.setAttribute('aria-pressed', 'false');
-    exclAngleRow.classList.add('hidden');
-    exclBrushTypeRow.classList.add('hidden');
-    exclBrushModeRow.classList.add('hidden');
-    exclRadiusRow.classList.add('hidden');
-    exclHardnessRow.classList.add('hidden');
-    exclThresholdRow.classList.add('hidden');
+    maskBrushBtn.classList.remove('active');
+    maskBucketBtn.classList.remove('active');
+    maskColorBtn.classList.remove('active');
+    maskColorBtn.setAttribute('aria-pressed', 'false');
+    maskColorRow.classList.add('hidden');
+    maskAngleBtn.classList.remove('active');
+    maskAngleBtn.setAttribute('aria-pressed', 'false');
+    maskAngleRow.classList.add('hidden');
+    maskBrushTypeRow.classList.add('hidden');
+    maskBrushModeRow.classList.add('hidden');
+    maskRadiusRow.classList.add('hidden');
+    maskHardnessRow.classList.add('hidden');
+    maskThresholdRow.classList.add('hidden');
     canvas.style.cursor = '';
     setExclusionOverlay(null);
     setHoverPreview(null);
     _lastHoverTriIdx = -1;
-    exclCount.textContent = t('excl.initExcluded');
+    maskCount.textContent = t('mask.initExcluded');
     // Build adjacency data for brush/bucket tools (synchronous; fast enough for
     // typical STL sizes processed by this tool)
     const adjData = buildAdjacency(currentGeometry);
@@ -7094,19 +7094,19 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
   rotateAngles = { x: 0, y: 0, z: 0 };
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclColorBtn.classList.remove('active');
-  exclColorBtn.setAttribute('aria-pressed', 'false');
-  exclColorRow.classList.add('hidden');
-  exclAngleBtn.classList.remove('active');
-  exclAngleBtn.setAttribute('aria-pressed', 'false');
-  exclAngleRow.classList.add('hidden');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
@@ -7376,10 +7376,10 @@ function _migrateSnapshotScaleToMm(snap) {
  */
 function setBucketThreshold(value) {
   const v = parseFloat(value);
-  const fallback = parseFloat(exclThresholdSlider.defaultValue);
+  const fallback = parseFloat(maskThresholdSlider.defaultValue);
   bucketThreshold = Math.max(0, Math.min(180, Number.isFinite(v) ? v : fallback));
-  exclThresholdSlider.value = bucketThreshold;
-  exclThresholdVal.value = bucketThreshold;
+  maskThresholdSlider.value = bucketThreshold;
+  maskThresholdVal.value = bucketThreshold;
   _lastHoverTriIdx = -1; // invalidate hover so next mousemove re-computes
 }
 

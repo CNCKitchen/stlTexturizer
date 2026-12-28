@@ -1922,20 +1922,20 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 /* ── Surface Exclusions panel ────────────────────────────────────────────── */
 
 /* Tool button row */
-.excl-tools {
+.mask-tools {
   display: flex;
   gap: 6px;
   margin-bottom: 10px;
 }
 
-.excl-mode-row {
+.mask-mode-row {
   margin-bottom: 10px;
 }
-.excl-mode-row .excl-seg {
+.mask-mode-row .mask-seg {
   width: 100%;
 }
 
-.excl-tool-btn {
+.mask-tool-btn {
   flex: 1;
   display: flex;
   align-items: center;
@@ -1952,18 +1952,18 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   white-space: nowrap;
 }
 
-.excl-tool-btn:hover {
+.mask-tool-btn:hover {
   border-color: var(--accent-hover);
   color: var(--text);
 }
 
-.excl-tool-btn.active {
+.mask-tool-btn.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.excl-shift-hint {
+.mask-shift-hint {
   font-size: 10px;
   color: var(--text-muted);
   margin: -4px 0 8px;
@@ -1971,12 +1971,12 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 /* Segmented button group (Single / Radius) */
-.excl-seg {
+.mask-seg {
   display: flex;
   flex: 1;
 }
 
-.excl-seg-btn {
+.mask-seg-btn {
   flex: 1;
   padding: 4px 8px;
   background: var(--surface2);
@@ -1987,77 +1987,77 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   transition: background 0.15s, color 0.15s;
 }
 
-.excl-seg-btn:first-child {
+.mask-seg-btn:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-.excl-seg-btn:last-child {
+.mask-seg-btn:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
   border-left: none;
 }
 
-.excl-seg-btn.active {
+.mask-seg-btn.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
   border-color: var(--accent);
   color: var(--accent);
 }
 
 /* Green active state for the Add mode button */
-#excl-mode-add.active {
+#mask-mode-add.active {
   background: color-mix(in srgb, #4ade80 18%, var(--surface2));
   border-color: #4ade80;
   color: #4ade80;
 }
 
 /* Red active state for the Remove mode button */
-#excl-mode-remove.active {
+#mask-mode-remove.active {
   background: color-mix(in srgb, #ff5f5f 18%, var(--surface2));
   border-color: #ff5f5f;
   color: #ff5f5f;
 }
 
 /* Shift key feedback - highlight the opposite mode */
-#excl-mode-add.shift-active {
+#mask-mode-add.shift-active {
   background: color-mix(in srgb, #4ade80 18%, var(--surface2));
   border-color: #4ade80;
   color: #4ade80;
 }
 
-#excl-mode-remove.shift-active {
+#mask-mode-remove.shift-active {
   background: color-mix(in srgb, #ff5f5f 18%, var(--surface2));
   border-color: #ff5f5f;
   color: #ff5f5f;
 }
 
-.excl-seg-btn:hover:not(.active) {
+.mask-seg-btn:hover:not(.active) {
   background: var(--border);
   color: var(--text);
 }
 
 /* Footer row: count + clear */
-.excl-footer {
+.mask-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
   margin-top: 30px;
 
-  .excl-btn {
+  .mask-btn {
     margin-left: 10px;
   }
 }
 
-.excl-footer .excl-shift-hint {
+.mask-footer .mask-shift-hint {
   margin: 0;
 }
 
-.excl-count {
+.mask-count {
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.excl-btn {
+.mask-btn {
   padding: 4px 15px;
   background: var(--surface2);
   border: 1px solid var(--border);
@@ -2069,21 +2069,21 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 
-/* The colour apply button reuses .excl-btn's footprint, but adding
+/* The colour apply button reuses .mask-btn's footprint, but adding
    faces is not a destructive action: it gets the accent treatment instead of
    the danger red. */
-#excl-color-add-btn:hover {
+#mask-color-add-btn:hover {
   border-color: var(--accent-hover);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
 }
 
-.excl-btn:hover {
+.mask-btn:hover {
   border-color: var(--accent-hover);
   color: var(--text);
   background: var(--border);
 }
 
-#excl-clear-btn:hover {
+#mask-clear-btn:hover {
   border-color: var(--danger);
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, var(--surface2));
@@ -2093,17 +2093,17 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 .form-row.hidden { display: none; }
 
 /* 3MF face-colour selection (By Surface) */
-.excl-color-row { align-items: center; flex-wrap: wrap; }
+.mask-color-row { align-items: center; flex-wrap: wrap; }
 
 /* A small custom dropdown: the button shows the selected colour plus its face
    count, and the menu lists one "[colour box] N faces" row per palette entry. */
-.excl-color-picker {
+.mask-color-picker {
   position: relative;
   flex: 1 1 140px;
   min-width: 0;
 }
 
-.excl-color-toggle {
+.mask-color-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2118,10 +2118,10 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   transition: border-color 0.15s;
 }
 
-.excl-color-toggle:hover { border-color: var(--accent); }
+.mask-color-toggle:hover { border-color: var(--accent); }
 
-.excl-color-swatch,
-.excl-color-item-swatch {
+.mask-color-swatch,
+.mask-color-item-swatch {
   flex: 0 0 12px;
   width: 12px;
   height: 12px;
@@ -2130,7 +2130,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   background: transparent;
 }
 
-.excl-color-value {
+.mask-color-value {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -2139,7 +2139,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   text-align: left;
 }
 
-.excl-color-menu {
+.mask-color-menu {
   position: absolute;
   left: 0;
   top: calc(100% + 4px);
@@ -2156,9 +2156,9 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 /* The menu is not a .form-row, so the generic hide utility does not reach it. */
-.excl-color-menu.hidden { display: none; }
+.mask-color-menu.hidden { display: none; }
 
-.excl-color-item {
+.mask-color-item {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2168,10 +2168,10 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   cursor: pointer;
 }
 
-.excl-color-item:hover { background: var(--surface2); }
+.mask-color-item:hover { background: var(--surface2); }
 
 /* Angle wedge control */
-#excl-angle-row {
+#mask-angle-row {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
@@ -2211,7 +2211,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 /* Colour grid for small color counts (<10 colors) - rows for better vertical space */
-.excl-color-grid {
+.mask-color-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   gap: 4px;
@@ -2219,7 +2219,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   padding: 3px;
 }
 
-.excl-color-grid-item {
+.mask-color-grid-item {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -2234,24 +2234,24 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   gap: 8px;
 }
 
-.excl-color-grid-item:hover {
+.mask-color-grid-item:hover {
   border-color: var(--accent);
   transform: scale(1.05);
 }
 
-.excl-color-grid-item.selected {
+.mask-color-grid-item.selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-.excl-color-grid-item-swatch {
+.mask-color-grid-item-swatch {
   width: 24px;
   height: 24px;
   border-radius: 4px;
   flex-shrink: 0;
 }
 
-.excl-color-grid-item-count {
+.mask-color-grid-item-count {
   font-size: 11px;
   color: var(--text);
   text-align: left;

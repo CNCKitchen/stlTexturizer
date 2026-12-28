@@ -27,7 +27,7 @@ let wireframeLines = null;   // LineSegments overlay, or null when hidden
 let wireframeVisible = false;
 let exclusionMesh = null;    // flat orange overlay for user-excluded faces
 let hoverMesh = null;        // semi-transparent yellow bucket-fill preview
-let _exclMaterial = null;
+let _maskMaterial = null;
 let _hoverMaterial = null;
 let _needsRender = true;
 let _diagEdges = null;       // LineSegments2 for open/non-manifold edges
@@ -1092,8 +1092,8 @@ export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0)
     exclusionMesh = null;
   }
   if (!overlayGeo || overlayGeo.attributes.position.count === 0) { requestRender(); return; }
-  if (!_exclMaterial) {
-    _exclMaterial = _clip(new THREE.MeshLambertMaterial({
+  if (!_maskMaterial) {
+    _maskMaterial = _clip(new THREE.MeshLambertMaterial({
       color,
       side: THREE.DoubleSide,
       transparent: opacity < 1.0,
@@ -1103,11 +1103,11 @@ export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0)
       polygonOffsetUnits: -1,
     }));
   } else {
-    _exclMaterial.color.set(color);
-    _exclMaterial.opacity = opacity;
-    _exclMaterial.transparent = opacity < 1.0;
+    _maskMaterial.color.set(color);
+    _maskMaterial.opacity = opacity;
+    _maskMaterial.transparent = opacity < 1.0;
   }
-  exclusionMesh = new THREE.Mesh(overlayGeo, _exclMaterial);
+  exclusionMesh = new THREE.Mesh(overlayGeo, _maskMaterial);
   exclusionMesh.renderOrder = 1;
   scene.add(exclusionMesh);
   requestRender();
