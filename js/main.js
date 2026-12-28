@@ -109,7 +109,7 @@ let _colorMenuOpen = false;               // whether the colour menu is open
 let wedgeAngleInner = 45;  // 45°: default wedge starts just after North
 let wedgeAngleOuter = 135; // 135°: default wedge ends just after East
 let selectionMode      = false;       // false = add mode (painted faces receive texture); true = remove mode (painted faces don't receive texture)
-let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
+let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
 let _lastHoverKey      = '';          // Standard circle brush: erase flag + faces of the last hover preview
 let placeOnFaceActive  = false;       // true while "Place on Face" mode is active
@@ -2333,13 +2333,11 @@ function setSelectionMode(include, { clear = true } = {}) {
   refreshExclusionOverlay();
 }
 
-// Neither mode button is highlighted until masking is engaged (maskModeChosen)
-// — Add is still the effective default internally, but the user should
-// deliberately pick a mode (or a tool) before it lights up.
+// Add is the default mode; Remove is highlighted when it is selected.
 function updateMaskModeButtons() {
   _updateColorAddButton();
-  const addOn = maskModeChosen && !selectionMode;
-  const removeOn = maskModeChosen && selectionMode;
+  const addOn = !selectionMode;
+  const removeOn = selectionMode;
   maskModeAddBtn.classList.toggle('active', addOn);
   maskModeRemoveBtn.classList.toggle('active', removeOn);
   maskModeAddBtn.setAttribute('aria-pressed', String(addOn));
