@@ -152,3 +152,89 @@ export function snapArrowToNotch(inner, outer, threshold = ARROW_SNAP_THRESHOLD)
   };
 }
 
+
+// Canvas coordinates use 0° = East; dial coordinates use 0° = North.
+// Normalizing here keeps negative and wrapped handle angles on the same ray.
+export function dialCanvasAngle(angle) {
+  return (normalizeAngle(angle) - 90) * (Math.PI / 180);
+}
+
+// Convert a pointer delta from the canvas centre to a compass angle.
+export function angleFromCanvasDelta(dx, dy) {
+  return normalizeAngle(Math.atan2(dy, dx) * (180 / Math.PI) + 90);
+}
+
+// Middle of the ordered, visible wedge (the direction drawn by the arrow).
+export function wedgeMiddleAngle(inner, outer) {
+  const { inner: a, outer: b } = orderedHandleWedge(inner, outer);
+  return normalizeAngle(a + clockwiseArc(a, b) / 2);
+}
+
+// Rotate both handles together, stopping at the first handle boundary so
+// neither handle enters the removed western half. delta is a shortest signed
+// rotation; the returned angles use the dial's normalized 0–360° range.
+export function rotateHandleWedge(inner, outer, delta) {
+  const a = normalizeAngle(inner);
+  const b = normalizeAngle(outer);
+  delta = normalizeSignedAngle(delta);
+  const minDelta = Math.max(HANDLE_MIN_ANGLE - a, HANDLE_MIN_ANGLE - b);
+  const maxDelta = Math.min(HANDLE_MAX_ANGLE - a, HANDLE_MAX_ANGLE - b);
+  const clamped = Math.max(minDelta, Math.min(maxDelta, delta));
+  return {
+    inner: normalizeAngle(a + clamped),
+    outer: normalizeAngle(b + clamped),
+  };
+}
+
+
+// Apply the same notch snapping rules used by the pointer UI, without
+// mutating application state. The caller owns the resulting wedge values.
+export function snapWedge(inner, outer, dragType) {
+  let a = normalizeAngle(inner);
+  let b = normalizeAngle(outer);
+  if (dragType === 'arrow' || dragType === 'rotate') {
+    const snapped = snapArrowToNotch(a, b);
+    const snappedInner = normalizeAngle(snapped.inner);
+    const snappedOuter = normalizeAngle(snapped.outer);
+    if (snappedInner <= HANDLE_MAX_ANGLE && snappedOuter <= HANDLE_MAX_ANGLE) {
+      a = snappedInner;
+      b = snappedOuter;
+    }
+  } else if (dragType === 'inner') {
+    const snapped = normalizeAngle(snapHandleToNotch(a));
+    if (snapped <= HANDLE_MAX_ANGLE) a = snapped;
+  } else if (dragType === 'outer') {
+    const snapped = normalizeAngle(snapHandleToNotch(b));
+    if (snapped <= HANDLE_MAX_ANGLE) b = snapped;
+  }
+  return {
+    inner: Math.round(clampHandleAngle(a)),
+    outer: Math.round(clampHandleAngle(b)),
+  };
+}
+
+
+// Collect base-face indices whose normals match the ordered wedge. Positions
+// are the non-indexed xyz triples used by the mesh pipeline; no THREE or DOM
+// dependency is needed, so this remains usable from Node tests and workers.
+export function collectAngleFaces(positions, inner, outer) {
+  const { inner: a, outer: b } = orderedHandleWedge(inner, outer);
+  const faces = [];
+  const triCount = positions.length / 9;
+  for (let t = 0; t < triCount; t++) {
+    const i = t * 9;
+    const ax = positions[i], ay = positions[i + 1], az = positions[i + 2];
+    const e1x = positions[i + 3] - ax;
+    const e1y = positions[i + 4] - ay;
+    const e1z = positions[i + 5] - az;
+    const e2x = positions[i + 6] - ax;
+    const e2y = positions[i + 7] - ay;
+    const e2z = positions[i + 8] - az;
+    const nx = e1y * e2z - e1z * e2y;
+    const ny = e1z * e2x - e1x * e2z;
+    const nz = e1x * e2y - e1y * e2x;
+    if (normalMatchesWedge(a, b, nx, ny, nz)) faces.push(t);
+  }
+  return faces;
+}
+

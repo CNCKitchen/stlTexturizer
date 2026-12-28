@@ -12,9 +12,10 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
-import { normalizeAngle, clockwiseArc, polarAngleMatchesWedge, snapHandleToNotch, snapArrowToNotch,
-         mirrorAngle, clampHandleAngle, orderedHandleWedge, angleInArrowBand,
-         HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE, DIAL_START_ANGLE, DIAL_VISIBLE_ARC } from './angleSelection.js';
+import { normalizeAngle, clockwiseArc, mirrorAngle, clampHandleAngle, orderedHandleWedge, angleInArrowBand,
+         angularDistance, angleFromCanvasDelta, dialCanvasAngle, wedgeMiddleAngle, rotateHandleWedge,
+         snapWedge, collectAngleFaces, HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE,
+         DIAL_START_ANGLE, DIAL_VISIBLE_ARC } from './angleSelection.js';
 import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
@@ -103,14 +104,10 @@ let _faceColorOverlayPainted = -1;      // paint signature the cached geometry w
 let _selectedColorIdx = -1;               // palette index the button shows
 let _hoveredColorIdx = -1;                // palette index emphasised while hovering
 let _colorMenuOpen = false;               // whether the colour menu is open
-let colorTabActive = false;               // whether the Colour tab is open
-let angleTabActive = false;               // whether the Angle tab is open
 // Wedge control state for angle selection
 // All angles use a consistent coordinate system: 0° = up/top, clockwise (0°=top, 90°=right, 180°=bottom, 270°=left)
 let wedgeAngleInner = 45;  // 45°: default wedge starts just after North
 let wedgeAngleOuter = 135; // 135°: default wedge ends just after East
-let wedgeDragging = null;   // 'inner', 'outer', 'arrow', or 'rotate' when dragging
-let wedgeLastAngle = 0;     // Last angle during rotation drag
 let selectionMode      = false;       // false = add mode (painted faces receive texture); true = remove mode (painted faces don't receive texture)
 let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
@@ -2118,18 +2115,16 @@ function wireEvents() {
     maskModeChosen = true;
     setSelectionMode(false);   // early-returns if already add…
     updateMaskModeButtons();   // …so refresh the highlight explicitly
-    // The Colour tab is a selection helper: switching modes must neither
-    // close it nor drop in a paint tool.
-    if (!colorTabActive && !exclusionTool) setExclusionTool(tool || 'bucket');
+    // Restore the tool that was active before the mode switch.
+    if (!exclusionTool) setExclusionTool(tool || 'bucket');
   });
   exclModeRemoveBtn.addEventListener('click', () => {
     const tool = exclusionTool;
     maskModeChosen = true;
     setSelectionMode(true);
     updateMaskModeButtons();
-    // The Colour tab is a selection helper: switching modes must neither
-    // close it nor drop in a paint tool.
-    if (!colorTabActive && !exclusionTool) setExclusionTool(tool || 'bucket');
+    // Restore the tool that was active before the mode switch.
+    if (!exclusionTool) setExclusionTool(tool || 'bucket');
   });
 
   // ── Canvas mouse events for exclusion painting ────────────────────────────
@@ -2353,24 +2348,9 @@ function updateMaskModeButtons() {
 
 function setExclusionTool(tool) {
   // Clicking the active tool toggles it off; passing null always deactivates
-  // The Colour tab and Angle tab are selection helpers, not paint tools: switching to a
-  // brush or a fill closes them.
+  // All masking tabs share exclusionTool; switching tabs keeps one active tool.
   
-  // Always close other tools first
-  if (tool && (colorTabActive || angleTabActive)) {
-    colorTabActive = false;
-    angleTabActive = false;
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclAngleBtn.classList.remove('active');
-    exclAngleBtn.setAttribute('aria-pressed', 'false');
-    // Clear the palette tint and any highlight directly, without
-    // depending on the row's own bookkeeping to do it.
-    setFaceColorOverlay('tint', null);
-    setHoverPreview(null);
-    _updateFaceColorRow();
-  }
-  
+
   exclusionTool = (exclusionTool === tool) ? null : tool;
   setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive);
 
@@ -2393,9 +2373,13 @@ function setExclusionTool(tool) {
     toggleDisplacementPreview(false);
   }
   exclBrushBtn.classList.toggle('active', exclusionTool === 'brush');
+  exclBrushBtn.setAttribute('aria-pressed', String(exclusionTool === 'brush'));
   exclBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
+  exclBucketBtn.setAttribute('aria-pressed', String(exclusionTool === 'bucket'));
   exclColorBtn.classList.toggle('active', exclusionTool === 'color');
+  exclColorBtn.setAttribute('aria-pressed', String(exclusionTool === 'color'));
   exclAngleBtn.classList.toggle('active', exclusionTool === 'angle');
+  exclAngleBtn.setAttribute('aria-pressed', String(exclusionTool === 'angle'));
   
   // Show brush-type row only while brush is active
   exclBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
@@ -2407,8 +2391,8 @@ function setExclusionTool(tool) {
   exclThresholdRow.classList.toggle('hidden', exclusionTool !== 'bucket');
   // Show angle row only while angle tool is active
   exclAngleRow.classList.toggle('hidden', exclusionTool !== 'angle');
-  // Show color row only while color tool is active
-  exclColorRow.classList.toggle('hidden', exclusionTool !== 'color');
+  // Keep the colour row and palette overlay synchronized with the tool.
+  _updateFaceColorRow();
   
   canvas.style.cursor = (exclusionTool === 'brush' && brushIsRadius) ? 'none' : exclusionTool ? 'crosshair' : '';
   // Brush/fill previews are pointer-dependent. The angle preview is persistent
@@ -2460,7 +2444,7 @@ function initAngleWedge() {
   drawAngleWedge(ctx, cx, cy, radius);
   
   // Manual numeric entry updates the wedge directly. Unlike pointer dragging,
-  // this path never calls snapWedgeToNotches().
+  // this path never calls snapWedge().
   const setManualAngle = (input, isInner) => {
     if (!input || input.value === '') return;
     const value = Number(input.value);
@@ -2484,12 +2468,7 @@ function initAngleWedge() {
   let dragType = null;
   let lastAngle = 0;
   
-  // Helper to calculate shortest angular distance
-  function angularDistance(a1, a2) {
-    let diff = Math.abs(a1 - a2);
-    return Math.min(diff, 360 - diff);
-  }
-  
+
   angleWedgeCanvas.addEventListener('mousedown', (e) => {
     const rect = angleWedgeCanvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -2498,10 +2477,7 @@ function initAngleWedge() {
     const dx = x - cx;
     const dy = y - cy;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    
-    // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
-    // Canvas: atan2(dy, dx) gives 0° = right, so add 90 to make 0° = up
-    const angle = ((Math.atan2(dy, dx) * (180 / Math.PI) + 90) % 360 + 360) % 360;
+    const angle = angleFromCanvasDelta(dx, dy);
 
     // The removed western half is inert; handles only live in 0°–180°.
     if (angle > HANDLE_MAX_ANGLE) {
@@ -2535,7 +2511,6 @@ function initAngleWedge() {
     
     if (dragType) {
       isDragging = true;
-      wedgeDragging = dragType;
     }
   });
   
@@ -2551,24 +2526,12 @@ function initAngleWedge() {
     const dx = x - cx;
     const dy = y - cy;
     
-    // Calculate angle: 0° = up/top, clockwise. Convert from canvas coordinates
-    const angle = ((Math.atan2(dy, dx) * (180 / Math.PI) + 90) % 360 + 360) % 360;
+    const angle = angleFromCanvasDelta(dx, dy);
     
     if (dragType === 'rotate' || dragType === 'arrow') {
-      let delta = angle - lastAngle;
-      // Handle wrap-around for delta
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
-
-      // Rotate both handles together, but stop at the first handle boundary so
-      // neither handle can enter the removed western half.
-      const inner = normalizeAngle(wedgeAngleInner);
-      const outer = normalizeAngle(wedgeAngleOuter);
-      const minDelta = Math.max(HANDLE_MIN_ANGLE - inner, HANDLE_MIN_ANGLE - outer);
-      const maxDelta = Math.min(HANDLE_MAX_ANGLE - inner, HANDLE_MAX_ANGLE - outer);
-      delta = Math.max(minDelta, Math.min(maxDelta, delta));
-      wedgeAngleInner = normalizeAngle(inner + delta);
-      wedgeAngleOuter = normalizeAngle(outer + delta);
+      const rotated = rotateHandleWedge(wedgeAngleInner, wedgeAngleOuter, angle - lastAngle);
+      wedgeAngleInner = rotated.inner;
+      wedgeAngleOuter = rotated.outer;
     } else if (dragType === 'inner') {
       wedgeAngleInner = clampHandleAngle(angle);
     } else if (dragType === 'outer') {
@@ -2587,13 +2550,14 @@ function initAngleWedge() {
   document.addEventListener('mouseup', () => {
     if (isDragging) {
       // Snap to notches only when the drag ends, so the handle moves freely during drag
-      snapWedgeToNotches(dragType);
+      const snapped = snapWedge(wedgeAngleInner, wedgeAngleOuter, dragType);
+      wedgeAngleInner = snapped.inner;
+      wedgeAngleOuter = snapped.outer;
       updateAngleDisplay();
       drawAngleWedge(ctx, cx, cy, radius);
       _previewAngleFaces();
     }
     isDragging = false;
-    wedgeDragging = null;
     dragType = null;
   });
   
@@ -2612,7 +2576,7 @@ function drawAngleWedge(ctx, cx, cy, radius) {
   
   // Draw the visible dial as a 220° sector running 340°→200°, so the 140°
   // cutout sits symmetrically on the western side, centred on West (270°).
-  const dialStartAngle = (DIAL_START_ANGLE - 90) * (Math.PI / 180);
+  const dialStartAngle = dialCanvasAngle(DIAL_START_ANGLE);
   const dialEndAngle = dialStartAngle + DIAL_VISIBLE_ARC * (Math.PI / 180);
   ctx.beginPath();
   ctx.moveTo(cx, cy);
@@ -2629,7 +2593,7 @@ function drawAngleWedge(ctx, cx, cy, radius) {
   // Convert: canvasAngle = wedgeAngle - 90
   const { inner: innerAngle, outer: outerAngle } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
   const arc = clockwiseArc(innerAngle, outerAngle);
-  const startAngle = (innerAngle - 90) * (Math.PI / 180);
+  const startAngle = dialCanvasAngle(innerAngle);
   const endAngle = startAngle + arc * (Math.PI / 180);
   
   ctx.beginPath();
@@ -2661,8 +2625,7 @@ function drawWedgeHandle(ctx, cx, cy, radius, angle) {
   const handleRadius = 5; // Slightly smaller for 70% size
   const handleDistance = radius * 0.9;
   
-  // Coordinate system: 0° = up/top, clockwise. Convert to canvas: canvasAngle = angle - 90
-  const canvasAngle = (angle - 90) * (Math.PI / 180);
+  const canvasAngle = dialCanvasAngle(normalized);
   const x = cx + handleDistance * Math.cos(canvasAngle);
   const y = cy + handleDistance * Math.sin(canvasAngle);
   
@@ -2684,8 +2647,7 @@ function drawWedgeNotches(ctx, cx, cy, radius) {
   ctx.lineWidth = 1;
   
   for (const angle of notchAngles) {
-    // Convert to canvas coordinates: canvasAngle = angle - 90
-    const canvasAngle = (angle - 90) * (Math.PI / 180);
+    const canvasAngle = dialCanvasAngle(angle);
     const x1 = cx + (radius - notchLength) * Math.cos(canvasAngle);
     const y1 = cy + (radius - notchLength) * Math.sin(canvasAngle);
     const x2 = cx + radius * Math.cos(canvasAngle);
@@ -2698,23 +2660,15 @@ function drawWedgeNotches(ctx, cx, cy, radius) {
   }
 }
 
-function wedgeMiddleAngle() {
-  // On the semicircle, order the handles so the arrow stays in the visible range.
-  const { inner, outer } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
-  const arc = clockwiseArc(inner, outer);
-  return normalizeAngle(inner + arc / 2);
-}
-
 function drawNormalArrow(ctx, cx, cy, radius) {
   // Middle of the clockwise arc from inner to outer (matches the drawn wedge)
-  const middleAngle = wedgeMiddleAngle();
+  const middleAngle = wedgeMiddleAngle(wedgeAngleInner, wedgeAngleOuter);
   
   // Draw arrow pointing in the middle direction
   // Coordinate system: 0° = up/top, so convert to canvas coordinates (0° = right)
   const arrowLength = radius * 0.6;
   
-  // Convert middle angle to canvas coordinates: canvas angle = middleAngle - 90
-  const canvasAngle = (middleAngle - 90) * (Math.PI / 180);
+  const canvasAngle = dialCanvasAngle(middleAngle);
   const x = cx + arrowLength * Math.cos(canvasAngle);
   const y = cy + arrowLength * Math.sin(canvasAngle);
   
@@ -2744,29 +2698,6 @@ function drawNormalArrow(ctx, cx, cy, radius) {
   ctx.fill();
 }
 
-function snapWedgeToNotches(dragType) {
-  // The arrow (and whole-wedge rotation) snaps more readily than the handles.
-  if (dragType === 'arrow' || dragType === 'rotate') {
-    const snapped = snapArrowToNotch(wedgeAngleInner, wedgeAngleOuter);
-    const inner = normalizeAngle(snapped.inner);
-    const outer = normalizeAngle(snapped.outer);
-    // Do not snap a handle into the removed western half.
-    if (inner <= HANDLE_MAX_ANGLE && outer <= HANDLE_MAX_ANGLE) {
-      wedgeAngleInner = inner;
-      wedgeAngleOuter = outer;
-    }
-  } else if (dragType === 'inner') {
-    const snapped = normalizeAngle(snapHandleToNotch(wedgeAngleInner));
-    if (snapped <= HANDLE_MAX_ANGLE) wedgeAngleInner = snapped;
-  } else if (dragType === 'outer') {
-    const snapped = normalizeAngle(snapHandleToNotch(wedgeAngleOuter));
-    if (snapped <= HANDLE_MAX_ANGLE) wedgeAngleOuter = snapped;
-  }
-  // Keep the applied wedge and its displayed values integer-based and in range.
-  wedgeAngleInner = Math.round(clampHandleAngle(wedgeAngleInner));
-  wedgeAngleOuter = Math.round(clampHandleAngle(wedgeAngleOuter));
-}
-
 function updateAngleDisplay() {
   if (angleInnerVal && angleOuterVal) {
     // All angles use the consistent coordinate system: 0° = up/top, clockwise
@@ -2778,10 +2709,6 @@ function updateAngleDisplay() {
     angleInnerVal.value = format(innerDisplay);
     angleOuterVal.value = format(outerDisplay);
   }
-}
-
-function getWedgeAngles() {
-  return orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
 }
 
 function _canvasNDC(e) {
@@ -4186,12 +4113,12 @@ function handlePlaceOnFaceClick(e) {
   isPainting        = false;
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
-  if (colorTabActive) {
-    colorTabActive = false;
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclColorRow.classList.add('hidden');
-  }
+  exclColorBtn.classList.remove('active');
+  exclColorBtn.setAttribute('aria-pressed', 'false');
+  exclColorRow.classList.add('hidden');
+  exclAngleBtn.classList.remove('active');
+  exclAngleBtn.setAttribute('aria-pressed', 'false');
+  exclAngleRow.classList.add('hidden');
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');
@@ -4424,79 +4351,15 @@ function refreshExclusionOverlay() {
 // currentGeometry.userData.faceColors; currentFaceColors mirrors it so the
 // "Colour" tab can offer one entry per colour the mesh really uses.
 
-/** Does the current mesh carry usable 3MF colours? */
-function _hasFaceColors() {
-  const fc = currentFaceColors;
-  return !!(fc && fc.perFace && fc.palette && fc.colorCount &&
-            usedColorIndices(fc.perFace, fc.colorCount).length);
-}
-
-/**
- * Open or close the "Colour" tab. It is a selection helper, not a paint
- * tool, so it takes over from the brush, the fill and the other modes, and
- * the viewport tints the model with its palette at full strength while it
- * is open.
- * Now uses the unified setExclusionTool system.
- */
-function setColorTab(on) {
-  if (on && _hasFaceColors()) {
-    setExclusionTool('color');
-  } else {
-    setExclusionTool(null);
-  }
-}
-
-/**
- * Open or close the "Angle" tab. It is a selection helper, not a paint
- * tool, so it takes over from the brush, the fill and the other modes.
- * Now uses the unified setExclusionTool system.
- */
-function setAngleTab(on) {
-  if (on) {
-    setExclusionTool('angle');
-  } else {
-    setExclusionTool(null);
-  }
-}
-
-/** Update the angle row visibility and preview. */
-function _updateAngleRow() {
-  exclAngleRow.classList.toggle('hidden', !angleTabActive);
-  if (angleTabActive) {
-    _previewAngleFaces();
-  } else {
-    setHoverPreview(null);
-  }
-}
 
 /** Collect faces whose normal angle to global +Z matches the dial. */
 function _collectAngleFaces() {
-  const pos = currentGeometry.attributes.position;
-  const triCount = pos.count / 3;
-  const { inner, outer } = getWedgeAngles();
-  const affectedFaces = [];
-  const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
-  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), fn = new THREE.Vector3();
-
-  for (let t = 0; t < triCount; t++) {
-    const i = t * 9;
-    vA.fromArray(pos.array, i);
-    vB.fromArray(pos.array, i + 3);
-    vC.fromArray(pos.array, i + 6);
-    e1.subVectors(vB, vA);
-    e2.subVectors(vC, vA);
-    fn.crossVectors(e1, e2);
-
-    const length = fn.length();
-    if (length < 1e-12) continue;
-
-    // The viewer is Z-up. Test both signed representations of the polar
-    // angle so East and West select the same vertical surfaces.
-    const cosine = Math.max(-1, Math.min(1, fn.z / length));
-    const angle = Math.acos(cosine) * (180 / Math.PI);
-    if (polarAngleMatchesWedge(inner, outer, angle)) affectedFaces.push(t);
-  }
-  return affectedFaces;
+  if (!currentGeometry) return [];
+  return collectAngleFaces(
+    currentGeometry.attributes.position.array,
+    wedgeAngleInner,
+    wedgeAngleOuter,
+  );
 }
 
 /** Preview the faces that would be affected by the current angle settings. */
@@ -4759,7 +4622,7 @@ function _refreshFaceColorOverlay() {
   const pos = currentGeometry ? currentGeometry.attributes.position : null;
   const displaced = settings.useDisplacement && !!dispPreviewGeometry;
   const want = !!(fc && pos && pos.count === fc.perFace.length * 3 &&
-                  !displaced && colorTabActive);
+                  !displaced && exclusionTool === 'color');
   if (want) {
     // Corners the active layer paints show the textured mesh underneath, so
     // the tint has to leave exactly those alone - fading the whole tint out
@@ -5110,12 +4973,12 @@ function loadDefaultCube() {
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
-  if (colorTabActive) {
-    colorTabActive = false;
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclColorRow.classList.add('hidden');
-  }
+  exclColorBtn.classList.remove('active');
+  exclColorBtn.setAttribute('aria-pressed', 'false');
+  exclColorRow.classList.add('hidden');
+  exclAngleBtn.classList.remove('active');
+  exclAngleBtn.setAttribute('aria-pressed', 'false');
+  exclAngleRow.classList.add('hidden');
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');
@@ -5341,12 +5204,12 @@ async function handleModelFile(file, stepSettings = null) {
     rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
     exclBrushBtn.classList.remove('active');
     exclBucketBtn.classList.remove('active');
-    if (colorTabActive) {
-      colorTabActive = false;
-      exclColorBtn.classList.remove('active');
-      exclColorBtn.setAttribute('aria-pressed', 'false');
-      exclColorRow.classList.add('hidden');
-    }
+    exclColorBtn.classList.remove('active');
+    exclColorBtn.setAttribute('aria-pressed', 'false');
+    exclColorRow.classList.add('hidden');
+    exclAngleBtn.classList.remove('active');
+    exclAngleBtn.setAttribute('aria-pressed', 'false');
+    exclAngleRow.classList.add('hidden');
     exclBrushTypeRow.classList.add('hidden');
     exclBrushModeRow.classList.add('hidden');
     exclRadiusRow.classList.add('hidden');
@@ -7233,12 +7096,12 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
   exclBrushBtn.classList.remove('active');
   exclBucketBtn.classList.remove('active');
-  if (colorTabActive) {
-    colorTabActive = false;
-    exclColorBtn.classList.remove('active');
-    exclColorBtn.setAttribute('aria-pressed', 'false');
-    exclColorRow.classList.add('hidden');
-  }
+  exclColorBtn.classList.remove('active');
+  exclColorBtn.setAttribute('aria-pressed', 'false');
+  exclColorRow.classList.add('hidden');
+  exclAngleBtn.classList.remove('active');
+  exclAngleBtn.setAttribute('aria-pressed', 'false');
+  exclAngleRow.classList.add('hidden');
   exclBrushTypeRow.classList.add('hidden');
   exclBrushModeRow.classList.add('hidden');
   exclRadiusRow.classList.add('hidden');
