@@ -159,8 +159,6 @@ export default {
   "tooltips.hardness": "Kantenweichheit des Kreispinsels in %. 100 = harte, flächengenaue Maske. Kleinere Werte lassen die Maske zum Pinselrand hin weich auslaufen – für sanfte Übergänge. Der Pinsel verfeinert das Netz unter dem Strich, daher ist der Verlauf bei jeder Dreiecksgröße glatt. Shift radiert ebenfalls weich.",
   "labels.maxAngle": "Max. Winkel",
   "tooltips.maxAngle": "Maximaler Diädralwinkel zwischen angrenzenden Dreiecken für die Füllung",
-  "mask.colorLabel": "Farbe",
-  "mask.colorLabelTitle": "Farben aus der Materialpalette der 3MF-Datei.",
   "mask.colorAdd": "Farbflaechen zur Auswahl hinzufuegen",
   "mask.colorAddTitle": "Fuegt jeder Flaeche der gewaehlten Farbe die aktuelle Auswahl hinzu.",
   "mask.colorFaceCount": "{n} Flaeche(n)",

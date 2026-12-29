@@ -2256,10 +2256,14 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   border-color: var(--accent);
 }
 
-/* Colour grid for small color counts (<10 colors) - rows for better vertical space */
+/* Wrapping colour layout for small color counts (<10 colors). Items are sized
+   to their swatch and count text, then wrap onto new rows as needed. */
 .mask-color-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  flex: 1 1 100%;
+  width: 100%;
   gap: 4px;
   margin: 6px 0;
   padding: 3px;
@@ -2267,17 +2271,19 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 
 .mask-color-grid-item {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
+  width: max-content;
   padding: 6px 8px;
   border-radius: var(--radius);
   border: 2px solid var(--border);
   cursor: pointer;
   transition: border-color 0.15s, transform 0.1s;
   position: relative;
-  min-height: 35px;
   gap: 8px;
+  white-space: nowrap;
 }
 
 .mask-color-grid-item:hover {
@@ -2302,7 +2308,8 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   color: var(--text);
   text-align: left;
   font-weight: 500;
-  flex: 1;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 #harvest-tol-row.disabled,
