@@ -159,8 +159,6 @@ export default {
   "tooltips.hardness": "Edge softness of the circle brush, in %. 100 = hard, face-exact mask. Lower values fade the mask out toward the brush rim for smooth borders. The brush refines the mesh under the stroke, so the fade is smooth on any triangle size. Shift erases softly too.",
   "labels.maxAngle": "Max angle",
   "tooltips.maxAngle": "Maximum dihedral angle between adjacent triangles for the fill to cross",
-  "mask.colorApply": "Apply",
-  "mask.colorApplyTitle": "Apply the selected colour to the current selection",
   "mask.colorFaceCount": "{n} faces",
   "mask.toolColor": "Colour",
   "mask.toolColorTitle": "Colour: pick a 3MF face colour and apply every face carrying it to the selection",
