@@ -545,10 +545,30 @@
               <canvas id="angle-z-canvas" width="90" height="126"></canvas>
               <div class="angle-controls">
                 <div class="angle-values">
-                  <input type="number" class="val" id="angle-z-inner-val" value="45" min="0" max="360" step="1"
-                    title="Inner angle in degrees; manual entry does not snap">
-                  <input type="number" class="val" id="angle-z-outer-val" value="135" min="0" max="360" step="1"
-                    title="Outer angle in degrees; manual entry does not snap">
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-z-inner-val" value="45" min="0" max="360" step="any"
+                      title="Inner angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-z-inner-inc"
+                        data-angle-input="angle-z-inner-val" data-angle-delta="1"
+                        aria-label="Increase Z inner angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-z-inner-dec"
+                        data-angle-input="angle-z-inner-val" data-angle-delta="-1"
+                        aria-label="Decrease Z inner angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-z-outer-val" value="135" min="0" max="360" step="any"
+                      title="Outer angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-z-outer-inc"
+                        data-angle-input="angle-z-outer-val" data-angle-delta="1"
+                        aria-label="Increase Z outer angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-z-outer-dec"
+                        data-angle-input="angle-z-outer-val" data-angle-delta="-1"
+                        aria-label="Decrease Z outer angle" title="Decrease">−</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -556,10 +576,30 @@
               <canvas id="angle-xy-canvas" width="126" height="126"></canvas>
               <div class="angle-controls">
                 <div class="angle-values">
-                  <input type="number" class="val" id="angle-xy-inner-val" value="0" min="0" max="360" step="1"
-                    title="Inner angle in degrees; manual entry does not snap">
-                  <input type="number" class="val" id="angle-xy-outer-val" value="360" min="0" max="360" step="1"
-                    title="Outer angle in degrees; manual entry does not snap">
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-xy-inner-val" value="0" min="0" max="360" step="any"
+                      title="Inner angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-xy-inner-inc"
+                        data-angle-input="angle-xy-inner-val" data-angle-delta="1"
+                        aria-label="Increase XY inner angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-xy-inner-dec"
+                        data-angle-input="angle-xy-inner-val" data-angle-delta="-1"
+                        aria-label="Decrease XY inner angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-xy-outer-val" value="360" min="0" max="360" step="any"
+                      title="Outer angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-xy-outer-inc"
+                        data-angle-input="angle-xy-outer-val" data-angle-delta="1"
+                        aria-label="Increase XY outer angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-xy-outer-dec"
+                        data-angle-input="angle-xy-outer-val" data-angle-delta="-1"
+                        aria-label="Decrease XY outer angle" title="Decrease">−</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

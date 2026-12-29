@@ -1969,6 +1969,23 @@ function wireEvents() {
   initAngleZDial();
   initAngleXYDial();
 
+  // Compact increment/decrement controls for manual angle entry. Stepping
+  // preserves fractional values and reuses the normal input-event path.
+  document.querySelectorAll('.angle-step-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.angleInput);
+      if (!input) return;
+      const value = Number(input.value);
+      const current = Number.isFinite(value) ? value : 0;
+      const min = Number(input.min);
+      const max = Number(input.max);
+      const next = Math.max(min, Math.min(max, current + Number(btn.dataset.angleDelta)));
+      input.value = String(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+
   // Shift key toggles erase mode and provides visual feedback
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Shift' && exclusionTool) {
@@ -2176,6 +2193,10 @@ function wireEvents() {
 
     if (!exclusionTool || !paintTree) return;
 
+    // Only Brush and Fill mutate the selection. Angle and Colour are helpers;
+    // their viewport presses must leave the camera controls untouched.
+    if (exclusionTool !== 'brush' && exclusionTool !== 'bucket') return;
+
     if (exclusionTool === 'bucket') {
       e.preventDefault();
       _lastHoverTriIdx = -1;
@@ -2356,6 +2377,14 @@ function setExclusionTool(tool) {
   
 
   exclusionTool = (exclusionTool === tool) ? null : tool;
+
+  // Switching away from Brush ends any active stroke and restores the camera.
+  if (exclusionTool !== 'brush') {
+    isPainting = false;
+    _strokeLastPoint = null;
+    getControls().enabled = true;
+  }
+
   setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive);
 
   // Deactivate place-on-face and rotate if an exclusion tool is being activated
@@ -2445,33 +2474,44 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
   const draw = () => isZ
     ? drawAngleZDial(ctx, cx, cy, radius, state)
     : drawAngleXYDial(ctx, cx, cy, radius, state);
-  const updateDisplay = () => {
+  const normalizeState = () => {
     if (!isZ) {
       const normalized = normalizeXYWedge(state.inner, state.outer);
       state.inner = normalized.inner;
       state.outer = normalized.outer;
     }
-    updateAngleDisplay(state, innerVal, outerVal, isZ);
+  };
+  const updateDisplay = (round = false) => {
+    normalizeState();
+    updateAngleDisplay(state, innerVal, outerVal, isZ, round);
   };
 
   updateDisplay();
   draw();
 
   // Manual entry never snaps. Z mirrors angles on its removed western side;
-  // XY accepts every normalized full-circle angle.
+  // XY accepts every normalized full-circle angle. Do not rewrite the input
+  // while typing: native number inputs need the decimal-point keystrokes intact.
   const setManualAngle = (input, isInner) => {
     if (!input || input.value === '') return;
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
-    const angle = isZ ? mirrorAngle(Math.round(value)) : normalizeXYAngle(Math.round(value));
+    const angle = isZ ? mirrorAngle(value) : normalizeXYAngle(value);
     if (isInner) state.inner = angle;
     else state.outer = angle;
-    updateDisplay();
+    normalizeState();
     draw();
     _previewAngleFaces();
   };
-  if (innerVal) innerVal.addEventListener('input', () => setManualAngle(innerVal, true));
-  if (outerVal) outerVal.addEventListener('input', () => setManualAngle(outerVal, false));
+  const commitManualDisplay = () => updateDisplay(false);
+  if (innerVal) {
+    innerVal.addEventListener('input', () => setManualAngle(innerVal, true));
+    innerVal.addEventListener('change', commitManualDisplay);
+  }
+  if (outerVal) {
+    outerVal.addEventListener('input', () => setManualAngle(outerVal, false));
+    outerVal.addEventListener('change', commitManualDisplay);
+  }
 
   // Mouse event handlers
   let isDragging = false;
@@ -2521,6 +2561,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
     if (dragType) {
       isDragging = true;
       lastAngle = angle;
+      updateDisplay(true);
     }
   });
 
@@ -2543,7 +2584,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
     }
 
     lastAngle = angle;
-    updateDisplay();
+    updateDisplay(true);
     draw();
     _previewAngleFaces();
   });
@@ -2555,7 +2596,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
         : snapXYWedge(state.inner, state.outer, dragType);
       state.inner = snapped.inner;
       state.outer = snapped.outer;
-      updateDisplay();
+      updateDisplay(true);
       draw();
       _previewAngleFaces();
     }
@@ -2719,11 +2760,13 @@ function drawAxisArrow(ctx, x, y, dx, dy, color, label) {
   ctx.restore();
 }
 
-function updateAngleDisplay(state, innerVal, outerVal, isZ) {
+function updateAngleDisplay(state, innerVal, outerVal, isZ, round = false) {
   if (!innerVal || !outerVal) return;
   const displayAngle = isZ ? mirrorAngle : normalizeXYAngle;
-  innerVal.value = String(Math.round(displayAngle(state.inner)));
-  outerVal.value = String(Math.round(displayAngle(state.outer)));
+  const inner = displayAngle(state.inner);
+  const outer = displayAngle(state.outer);
+  innerVal.value = String(round ? Math.round(inner) : inner);
+  outerVal.value = String(round ? Math.round(outer) : outer);
 }
 
 function _canvasNDC(e) {

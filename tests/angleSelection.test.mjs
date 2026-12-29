@@ -182,6 +182,12 @@ test('face collection uses face normals and skips degenerate triangles', () => {
 });
 
 
+test('manual angle normalization preserves fractional degrees', () => {
+  assert.equal(normalizeAngle(12.5), 12.5);
+  assert.equal(mirrorAngle(45.5), 45.5);
+  assert.equal(normalizeXYAngle(12.5), 12.5);
+});
+
 test('XY pointer angles use mathematical coordinates with global X at zero', () => {
   assert.equal(xyAngleFromCanvasDelta(1, 0), 0);
   assert.equal(xyAngleFromCanvasDelta(0, -1), 90);
