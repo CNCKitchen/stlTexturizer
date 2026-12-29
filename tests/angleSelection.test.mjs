@@ -183,6 +183,17 @@ test('face collection uses face normals and skips degenerate triangles', () => {
 });
 
 
+test('the default side-face wedge collects vertical faces and excludes caps', () => {
+  const positions = new Float32Array([
+    0, 0, 0, 1, 0, 0, 1, 1, 0,   // top: normal +Z
+    0, 0, 0, 1, 0, 0, 1, -1, 0,  // bottom: normal -Z
+    0, 0, 0, 0, 1, 0, 0, 0, 1,   // side: normal +X, polar angle 90°
+    0, 0, 0, 0, 0, 0, 0, 0, 0,   // degenerate
+  ]);
+  assert.deepEqual(collectAngleFaces(positions, 45, 135), [2]);
+});
+
+
 test('manual angle normalization preserves fractional degrees', () => {
   assert.equal(normalizeAngle(12.5), 12.5);
   assert.equal(mirrorAngle(45.5), 45.5);

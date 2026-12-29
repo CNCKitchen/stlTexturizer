@@ -4414,6 +4414,21 @@ function refreshMaskOverlay() {
 // "Colour" tab can offer one entry per colour the mesh really uses.
 
 
+/** Select side faces for the initial texture preview using the Angle tool's Z-normal matcher. */
+function _seedSideFaces() {
+  if (!currentGeometry || !paintTree) return;
+  const sideFaces = collectAngleFaces(
+    currentGeometry.attributes.position.array,
+    45,
+    135,
+  );
+  if (!sideFaces.length) return;
+  paintTree.paintFaces(_activeSlot(), sideFaces, false);
+  maskModeChosen = true;
+  updateMaskModeButtons();
+  refreshMaskOverlay();
+}
+
 /** Collect faces whose normal angle to global +Z matches the Z dial. */
 function _collectZAngleFaces() {
   if (!currentGeometry) return [];
@@ -5073,6 +5088,7 @@ function loadDefaultCube() {
   triangleCentroids = adjData.centroids;
   triangleFaceNormals = adjData.faceNormals;
   _createPaintTree(adjData);
+  _seedSideFaces();
 
   // Pre-calculate an initial tile size that looks nice on this model; from
   // here on the value is absolute (mm) and independent of the model bounds.
@@ -5171,7 +5187,7 @@ function closeStepDialog() {
 
 let _importSeq = 0; // guards the shared progress bar against superseded imports
 
-async function handleModelFile(file, stepSettings = null) {
+async function handleModelFile(file, stepSettings = null, { seedSideMask = true } = {}) {
   const isStep = /\.(step|stp)$/i.test(file.name);
   // A STEP file without chosen settings goes through the import dialog first;
   // the dialog's Import button re-enters here with settings resolved.
@@ -5306,6 +5322,9 @@ async function handleModelFile(file, stepSettings = null) {
     triangleFaceNormals = adjData.faceNormals;
     _createPaintTree(adjData);
     updateMeshDiagnostics(adjData, currentGeometry.attributes.position.count / 3);
+
+    // A fresh model starts with its side faces selected for the texture preview.
+    if (seedSideMask) _seedSideFaces();
 
     // Carry scale, offset, rotation, and all other tuning across model swaps —
     // they're normalized to the bounding box so they apply meaningfully to the
@@ -7985,7 +8004,7 @@ async function importProject(file) {
       // AND clears any existing paint mask, so applied settings + restored mask
       // below will correctly override those resets.
       const stlFile = new File([unzipped['model.stl']], 'model.stl', { type: 'application/octet-stream' });
-      await handleModelFile(stlFile);
+      await handleModelFile(stlFile, null, { seedSideMask: false });
 
       // The bundled model is stored in its original pose; replay the saved
       // in-app rotation so the session resumes exactly as it was exported.
