@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {
   angleFromCanvasDelta,
   collectAngleFaces,
+  collectXYAngleFaces,
+  xyDialCanvasAngle,
+  xyAngleFromCanvasDelta,
+  xyWedgeMiddleAngle,
+  xyAngleInArrowBand,
+  rotateXYWedge,
+  snapXYWedge,
+  xyNormalAngle,
+  xyNormalMatchesWedge,
+  normalizeXYAngle,
+  normalizeXYWedge,
+  xyWedgeArc,
   dialCanvasAngle,
   rotateHandleWedge,
   snapWedge,
@@ -167,5 +179,66 @@ test('face collection uses face normals and skips degenerate triangles', () => {
   assert.deepEqual(collectAngleFaces(positions, 0, 90), [0, 1]);
   assert.deepEqual(collectAngleFaces(positions, 90, 0), [0, 1]);
   assert.deepEqual(collectAngleFaces(positions, 90, 180), [1]);
+});
+
+
+test('XY pointer angles use mathematical coordinates with global X at zero', () => {
+  assert.equal(xyAngleFromCanvasDelta(1, 0), 0);
+  assert.equal(xyAngleFromCanvasDelta(0, -1), 90);
+  assert.equal(xyAngleFromCanvasDelta(-1, 0), 180);
+  assert.equal(xyAngleFromCanvasDelta(0, 1), 270);
+});
+
+test('XY canvas conversion and wedge middle support wraparound', () => {
+  assert.equal(xyDialCanvasAngle(0), 0);
+  assert.equal(xyDialCanvasAngle(90), -Math.PI / 2);
+  assert.equal(normalizeXYAngle(360), 360);
+  assert.equal(xyWedgeArc(0, 360), 360);
+  assert.equal(xyWedgeArc(0, 0), 360);
+  assert.deepEqual(normalizeXYWedge(0, 0), { inner: 0, outer: 360 });
+  assert.equal(xyWedgeMiddleAngle(0, 360), 180);
+  assert.equal(xyWedgeMiddleAngle(300, 60), 0);
+  assert.ok(xyAngleInArrowBand(0, 300, 60));
+  assert.ok(!xyAngleInArrowBand(180, 300, 60));
+});
+
+test('XY rotation and snapping are not clamped to the Z semicircle', () => {
+  assert.deepEqual(rotateXYWedge(300, 60, 30), { inner: 330, outer: 90 });
+  assert.deepEqual(snapXYWedge(272, 100, 'inner'), { inner: 270, outer: 100 });
+  assert.deepEqual(snapXYWedge(45, 135, 'arrow'), { inner: 45, outer: 135 });
+});
+
+test('XY normal matching passes vertical and near-vertical normals', () => {
+  assert.equal(xyNormalAngle(1, 0), 0);
+  assert.equal(xyNormalAngle(0, 1), 90);
+  assert.equal(xyNormalAngle(-1, 0), 180);
+  assert.equal(xyNormalAngle(0, -1), 270);
+  assert.equal(xyNormalAngle(0, 0), null);
+  assert.ok(xyNormalMatchesWedge(0, 90, 1, 0));
+  assert.ok(xyNormalMatchesWedge(0, 90, 0, 1));
+  assert.ok(!xyNormalMatchesWedge(0, 90, -1, 0));
+  assert.ok(xyNormalMatchesWedge(0, 90, 0, 0));
+  assert.ok(xyNormalMatchesWedge(300, 60, 1, 0));
+  assert.ok(xyNormalMatchesWedge(0, 360, 1, 0));
+  assert.ok(xyNormalMatchesWedge(0, 360, 0, 0));
+  assert.ok(xyNormalMatchesWedge(180, 270, 1e-7, 0, 1));
+  assert.ok(!xyNormalMatchesWedge(180, 270, 1, 0, 1));
+  assert.ok(!xyNormalMatchesWedge(180, 270, 0, 0, 0));
+});
+
+test('XY face collection selects projected normals and skips degenerate faces', () => {
+  const positions = new Float32Array([
+    0, 0, 0, 0, 1, 0, 0, 0, 1, // normal +X
+    0, 0, 0, 0, 0, 1, 1, 0, 0, // normal +Y
+    0, 0, 0, 0, 0, 1, 0, 1, 0, // normal -X
+    0, 0, 0, 1, 0, 0, 0, 0, 1, // normal -Y
+    0, 0, 0, 1, 0, 0, 0, 1, 0, // normal +Z
+    0, 0, 0, 0, 0, 0, 0, 0, 0, // degenerate
+  ]);
+  assert.deepEqual(collectXYAngleFaces(positions, 0, 90), [0, 1, 4]);
+  assert.deepEqual(collectXYAngleFaces(positions, 90, 180), [1, 2, 4]);
+  assert.deepEqual(collectXYAngleFaces(positions, 180, 270), [2, 3, 4]);
+  assert.deepEqual(collectXYAngleFaces(positions, 270, 360), [0, 3, 4]);
+  assert.deepEqual(collectXYAngleFaces(positions, 0, 360), [0, 1, 2, 3, 4]);
 });
 

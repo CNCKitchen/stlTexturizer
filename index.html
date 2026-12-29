@@ -540,20 +540,35 @@
 
         <!-- Angle wedge control (shown only when Angle tool is active) -->
         <div id="mask-angle-row" class="form-row hidden">
-          <div class="angle-wedge-container">
-            <canvas id="angle-wedge-canvas" width="90" height="126"></canvas>
-            <div class="angle-controls">
-              <div class="angle-values">
-                <input type="number" class="val" id="angle-inner-val" value="45" min="0" max="360" step="1"
-                  title="Inner angle in degrees; manual entry does not snap">
-                <input type="number" class="val" id="angle-outer-val" value="135" min="0" max="360" step="1"
-                  title="Outer angle in degrees; manual entry does not snap">
+          <div class="angle-row">
+            <div class="angle-column">
+              <canvas id="angle-z-canvas" width="90" height="126"></canvas>
+              <div class="angle-controls">
+                <div class="angle-values">
+                  <input type="number" class="val" id="angle-z-inner-val" value="45" min="0" max="360" step="1"
+                    title="Inner angle in degrees; manual entry does not snap">
+                  <input type="number" class="val" id="angle-z-outer-val" value="135" min="0" max="360" step="1"
+                    title="Outer angle in degrees; manual entry does not snap">
+                </div>
               </div>
-              <button id="mask-angle-apply-btn" class="mask-btn"
-                data-i18n="mask.angleApply" data-i18n-title="mask.angleApplyTitle"
-                title="Apply the current angle settings to the selection">Apply</button>
+            </div>
+            <div class="angle-column">
+              <canvas id="angle-xy-canvas" width="126" height="126"></canvas>
+              <div class="angle-controls">
+                <div class="angle-values">
+                  <input type="number" class="val" id="angle-xy-inner-val" value="0" min="0" max="360" step="1"
+                    title="Inner angle in degrees; manual entry does not snap">
+                  <input type="number" class="val" id="angle-xy-outer-val" value="360" min="0" max="360" step="1"
+                    title="Outer angle in degrees; manual entry does not snap">
+                </div>
+              </div>
             </div>
           </div>
+          <button id="mask-angle-apply-btn" class="mask-btn"
+                data-i18n="mask.angleApply" data-i18n-title="mask.angleApplyTitle"
+                title="Apply the current angle settings to the selection">
+              Apply
+          </button>
         </div>
 
         <!-- Brush type switcher (shown only when Brush is active) -->

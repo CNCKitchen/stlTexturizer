@@ -214,11 +214,125 @@ export function snapWedge(inner, outer, dragType) {
 }
 
 
-// Collect base-face indices whose normals match the ordered wedge. Positions
-// are the non-indexed xyz triples used by the mesh pipeline; no THREE or DOM
-// dependency is needed, so this remains usable from Node tests and workers.
-export function collectAngleFaces(positions, inner, outer) {
-  const { inner: a, outer: b } = orderedHandleWedge(inner, outer);
+// XY dial coordinates are mathematical angles: 0° = global +X, 90° = +Y,
+// 180° = −X, 270° = −Y. Canvas y grows downward, so drawing negates the angle.
+export function xyDialCanvasAngle(angle) {
+  const normalized = normalizeAngle(angle);
+  return normalized === 0 ? 0 : -normalized * (Math.PI / 180);
+}
+
+// Convert a pointer delta from the canvas centre to an XY mathematical angle.
+export function xyAngleFromCanvasDelta(dx, dy) {
+  return normalizeAngle(-Math.atan2(dy, dx) * (180 / Math.PI));
+}
+
+// Keep 360° as the full-circle endpoint instead of normalizing it to 0°.
+export function normalizeXYAngle(angle) {
+  return angle === 360 ? 360 : normalizeAngle(angle);
+}
+
+// A zero-width 0°–0° wedge is the full circle, represented as 0°–360°.
+export function normalizeXYWedge(inner, outer) {
+  const a = normalizeXYAngle(inner);
+  const b = normalizeXYAngle(outer);
+  if (a === 0 && b === 0) return { inner: 0, outer: 360 };
+  return { inner: a, outer: b };
+}
+
+// Raw differences of at least one turn represent the entire XY circle.
+export function xyWedgeArc(inner, outer) {
+  const a = normalizeAngle(inner);
+  const b = normalizeAngle(outer);
+  if (a === 0 && b === 0) return 360;
+  const rawArc = outer - inner;
+  if (rawArc >= 360 || rawArc <= -360) return 360;
+  return normalizeAngle(rawArc);
+}
+
+// Middle of the counterclockwise arc from inner to outer. The arc may wrap
+// through 0°, because the XY dial has no removed sector.
+export function xyWedgeMiddleAngle(inner, outer) {
+  return normalizeAngle(inner + xyWedgeArc(inner, outer) / 2);
+}
+
+export function xyArrowGrabBand(inner, outer) {
+  const arc = xyWedgeArc(inner, outer);
+  return {
+    start: normalizeAngle(inner + arc / 6),
+    width: (arc * 2) / 3,
+  };
+}
+
+export function xyAngleInArrowBand(angle, inner, outer) {
+  const { start, width } = xyArrowGrabBand(inner, outer);
+  return wedgeContainsAngle(start, normalizeAngle(start + width), angle);
+}
+
+// Rotate both XY handles together without any semicircle boundary clamping.
+// A full-circle selection is invariant under rotation, so keep its 0°–360° form.
+export function rotateXYWedge(inner, outer, delta) {
+  if (xyWedgeArc(inner, outer) >= 360) return { inner: 0, outer: 360 };
+  delta = normalizeSignedAngle(delta);
+  const rotated = {
+    inner: normalizeAngle(inner + delta),
+    outer: normalizeAngle(outer + delta),
+  };
+  return normalizeXYWedge(rotated.inner, rotated.outer);
+}
+
+// Apply the same notch snapping rules as the Z dial, without its handle limits.
+export function snapXYWedge(inner, outer, dragType) {
+  if (xyWedgeArc(inner, outer) >= 360 &&
+      (dragType === 'arrow' || dragType === 'rotate')) {
+    return { inner: 0, outer: 360 };
+  }
+
+  let a = inner;
+  let b = outer;
+  if (dragType === 'arrow' || dragType === 'rotate') {
+    a = normalizeAngle(a);
+    b = normalizeAngle(b);
+    const snapped = snapArrowToNotch(a, b);
+    a = normalizeAngle(snapped.inner);
+    b = normalizeAngle(snapped.outer);
+  } else if (dragType === 'inner') {
+    a = normalizeAngle(snapHandleToNotch(normalizeAngle(a)));
+  } else if (dragType === 'outer') {
+    b = normalizeAngle(snapHandleToNotch(normalizeAngle(b)));
+  }
+  return normalizeXYWedge(Math.round(a), Math.round(b));
+}
+
+// Angle of the XY normal projection measured counterclockwise from global +X.
+// A direction-less XY projection is handled by the matcher below.
+export function xyNormalAngle(nx, ny) {
+  if (Math.hypot(nx, ny) < 1e-12) return null;
+  return normalizeAngle(Math.atan2(ny, nx) * (180 / Math.PI));
+}
+
+// Near-vertical normals have no meaningful XY direction and pass this filter;
+// the Z filter remains responsible for their polar angle. `nz` is optional so
+// the direction-only helper can also be used on its own.
+export function xyNormalMatchesWedge(inner, outer, nx, ny, nz = null) {
+  const xyLength = Math.hypot(nx, ny);
+  if (nz !== null) {
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-12) return false; // degenerate triangle
+    if (xyLength / length < 1e-6) return true;
+  } else if (xyLength < 1e-12) {
+    return true;
+  }
+  const angle = xyNormalAngle(nx, ny);
+  if (angle === null) return true;
+  const arc = xyWedgeArc(inner, outer);
+  if (arc >= 360) return true;
+  const offset = normalizeAngle(angle - inner);
+  return offset <= arc + 1e-9;
+}
+
+// Collect face indices by a normal predicate. Positions are non-indexed xyz
+// triples; no THREE or DOM dependency is needed.
+function collectFacesByNormal(positions, matches) {
   const faces = [];
   const triCount = positions.length / 9;
   for (let t = 0; t < triCount; t++) {
@@ -233,8 +347,25 @@ export function collectAngleFaces(positions, inner, outer) {
     const nx = e1y * e2z - e1z * e2y;
     const ny = e1z * e2x - e1x * e2z;
     const nz = e1x * e2y - e1y * e2x;
-    if (normalMatchesWedge(a, b, nx, ny, nz)) faces.push(t);
+    if (matches(nx, ny, nz)) faces.push(t);
   }
   return faces;
+}
+
+// Z dial: collect base-face indices whose normals match the ordered wedge.
+export function collectAngleFaces(positions, inner, outer) {
+  const { inner: a, outer: b } = orderedHandleWedge(inner, outer);
+  return collectFacesByNormal(
+    positions,
+    (nx, ny, nz) => normalMatchesWedge(a, b, nx, ny, nz),
+  );
+}
+
+// XY dial: collect faces whose XY normal projection matches the full-circle wedge.
+export function collectXYAngleFaces(positions, inner, outer) {
+  return collectFacesByNormal(
+    positions,
+    (nx, ny, nz) => xyNormalMatchesWedge(inner, outer, nx, ny, nz),
+  );
 }
 

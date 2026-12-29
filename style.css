@@ -2173,18 +2173,29 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 /* Angle wedge control */
 #mask-angle-row {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: flex-start;
   gap: 12px;
   margin: 8px 0;
 }
 
-.angle-wedge-container {
+.angle-row {
   position: relative;
   display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: 8px;
+  width: 100%;
+}
+
+.angle-column {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
 }
 
 .angle-controls {
@@ -2195,7 +2206,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   margin-top: auto;
 }
 
-#angle-wedge-canvas {
+#angle-z-canvas, #angle-xy-canvas {
   border-radius: 0;
   background: transparent;
   border: 0;

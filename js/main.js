@@ -13,9 +13,11 @@ import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWirefram
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
 import { normalizeAngle, clockwiseArc, mirrorAngle, clampHandleAngle, orderedHandleWedge, angleInArrowBand,
-         angularDistance, angleFromCanvasDelta, dialCanvasAngle, wedgeMiddleAngle, rotateHandleWedge,
+         angularDistance, angleFromCanvasDelta, dialCanvasAngle, rotateHandleWedge,
          snapWedge, collectAngleFaces, HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE,
-         DIAL_START_ANGLE, DIAL_VISIBLE_ARC } from './angleSelection.js';
+         DIAL_START_ANGLE, DIAL_VISIBLE_ARC,
+         xyDialCanvasAngle, xyAngleFromCanvasDelta, xyAngleInArrowBand,
+         rotateXYWedge, snapXYWedge, collectXYAngleFaces, normalizeXYAngle, normalizeXYWedge, xyWedgeArc } from './angleSelection.js';
 import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
@@ -104,10 +106,10 @@ let _faceColorOverlayPainted = -1;      // paint signature the cached geometry w
 let _selectedColorIdx = -1;               // palette index the button shows
 let _hoveredColorIdx = -1;                // palette index emphasised while hovering
 let _colorMenuOpen = false;               // whether the colour menu is open
-// Wedge control state for angle selection
-// All angles use a consistent coordinate system: 0° = up/top, clockwise (0°=top, 90°=right, 180°=bottom, 270°=left)
-let wedgeAngleInner = 45;  // 45°: default wedge starts just after North
-let wedgeAngleOuter = 135; // 135°: default wedge ends just after East
+// Z dial: compass angles, 0° = +Z, 90° = East, 180° = −Z.
+const angleZState  = { inner: 45, outer: 135 };
+// XY dial: mathematical angles, 0° = +X, 90° = +Y, 180° = −X, 270° = −Y.
+const angleXYState = { inner: 0, outer: 360 };
 let selectionMode      = false;       // false = add mode (painted faces receive texture); true = remove mode (painted faces don't receive texture)
 let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
@@ -510,9 +512,12 @@ const maskColorGrid       = document.getElementById('mask-color-grid');
 const maskAngleBtn        = document.getElementById('mask-angle-btn');
 const maskAngleRow        = document.getElementById('mask-angle-row');
 const maskAngleApplyBtn   = document.getElementById('mask-angle-apply-btn');
-const angleWedgeCanvas    = document.getElementById('angle-wedge-canvas');
-const angleInnerVal       = document.getElementById('angle-inner-val');
-const angleOuterVal       = document.getElementById('angle-outer-val');
+const angleZCanvas   = document.getElementById('angle-z-canvas');
+const angleZInnerVal = document.getElementById('angle-z-inner-val');
+const angleZOuterVal = document.getElementById('angle-z-outer-val');
+const angleXYCanvas   = document.getElementById('angle-xy-canvas');
+const angleXYInnerVal = document.getElementById('angle-xy-inner-val');
+const angleXYOuterVal = document.getElementById('angle-xy-outer-val');
 
 // ── Texture layer strip DOM refs ──────────────────────────────────────────────
 const layerList   = document.getElementById('layer-list');
@@ -1960,8 +1965,9 @@ function wireEvents() {
   maskAngleBtn.addEventListener('click', () => setExclusionTool('angle'));
   maskAngleApplyBtn.addEventListener('click', _applyAngleFaces);
 
-  // ── Angle wedge control ─────────────────────────────────────────────────
-  initAngleWedge();
+  // ── Angle dial controls ─────────────────────────────────────────────────
+  initAngleZDial();
+  initAngleXYDial();
 
   // Shift key toggles erase mode and provides visual feedback
   document.addEventListener('keydown', (e) => {
@@ -2421,159 +2427,163 @@ function setExclusionTool(tool) {
 
 // ── Angle wedge control ─────────────────────────────────────────────────────
 
-function initAngleWedge() {
-  if (!angleWedgeCanvas) return;
-  
-  const ctx = angleWedgeCanvas.getContext('2d');
-  const width = 90;
+function initAngleDial(canvas, innerVal, outerVal, state, mode) {
+  if (!canvas) return;
+
+  const ctx = canvas.getContext('2d');
+  const isZ = mode === 'z';
+  const width = isZ ? 90 : 126;
   const height = 126;
+  canvas.width = width;
+  canvas.height = height;
+
+  // Both dials use the same radius; the XY canvas is wider so its full circle fits.
   const radius = height / 2 - 7;
-  const cx = 27;
+  const cx = isZ ? 27 : width / 2;
   const cy = height / 2;
-  
-  // Update canvas size (narrower than tall; dial shifted left)
-  angleWedgeCanvas.width = width;
-  angleWedgeCanvas.height = height;
-  
-  // Initialize display values
-  updateAngleDisplay();
-  
-  // Draw initial wedge
-  drawAngleWedge(ctx, cx, cy, radius);
-  
-  // Manual numeric entry updates the wedge directly. Unlike pointer dragging,
-  // this path never calls snapWedge().
+
+  const draw = () => isZ
+    ? drawAngleZDial(ctx, cx, cy, radius, state)
+    : drawAngleXYDial(ctx, cx, cy, radius, state);
+  const updateDisplay = () => {
+    if (!isZ) {
+      const normalized = normalizeXYWedge(state.inner, state.outer);
+      state.inner = normalized.inner;
+      state.outer = normalized.outer;
+    }
+    updateAngleDisplay(state, innerVal, outerVal, isZ);
+  };
+
+  updateDisplay();
+  draw();
+
+  // Manual entry never snaps. Z mirrors angles on its removed western side;
+  // XY accepts every normalized full-circle angle.
   const setManualAngle = (input, isInner) => {
     if (!input || input.value === '') return;
     const value = Number(input.value);
     if (!Number.isFinite(value)) return;
-    const angle = mirrorAngle(Math.round(value));
-    if (isInner) wedgeAngleInner = angle;
-    else wedgeAngleOuter = angle;
-    updateAngleDisplay();
-    drawAngleWedge(ctx, cx, cy, radius);
+    const angle = isZ ? mirrorAngle(Math.round(value)) : normalizeXYAngle(Math.round(value));
+    if (isInner) state.inner = angle;
+    else state.outer = angle;
+    updateDisplay();
+    draw();
     _previewAngleFaces();
   };
-  if (angleInnerVal) {
-    angleInnerVal.addEventListener('input', () => setManualAngle(angleInnerVal, true));
-  }
-  if (angleOuterVal) {
-    angleOuterVal.addEventListener('input', () => setManualAngle(angleOuterVal, false));
-  }
-  
+  if (innerVal) innerVal.addEventListener('input', () => setManualAngle(innerVal, true));
+  if (outerVal) outerVal.addEventListener('input', () => setManualAngle(outerVal, false));
+
   // Mouse event handlers
   let isDragging = false;
   let dragType = null;
   let lastAngle = 0;
-  
 
-  angleWedgeCanvas.addEventListener('mousedown', (e) => {
-    const rect = angleWedgeCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
+  const pointerAngle = (dx, dy) => isZ
+    ? angleFromCanvasDelta(dx, dy)
+    : xyAngleFromCanvasDelta(dx, dy);
+  const canvasPoint = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * canvas.width / rect.width,
+      y: (e.clientY - rect.top) * canvas.height / rect.height,
+    };
+  };
+
+  canvas.addEventListener('mousedown', (e) => {
+    const { x, y } = canvasPoint(e);
     const dx = x - cx;
     const dy = y - cy;
-    const distance = Math.sqrt(dx * dx + dy * dy);
-    const angle = angleFromCanvasDelta(dx, dy);
+    const distance = Math.hypot(dx, dy);
+    const angle = pointerAngle(dx, dy);
+    dragType = null;
+    isDragging = false;
 
-    // The removed western half is inert; handles only live in 0°–180°.
-    if (angle > HANDLE_MAX_ANGLE) {
-      dragType = null;
-      isDragging = false;
-      return;
-    }
-    
-    // The arrow owns the middle two-thirds of the wedge's angular span; the
-    // outer sixth on each side belongs to the corresponding handle. This keeps
-    // the arrow grab zone from swallowing the handles on a narrow wedge.
-    const { inner, outer } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
+    // The Z dial's removed western half is inert. XY has no inert sector.
+    if (isZ && angle > HANDLE_MAX_ANGLE) return;
 
-    if (angleInArrowBand(angle, inner, outer)) {
+    // The arrow owns the middle two-thirds of the wedge; the outer sixth on
+    // each side belongs to the corresponding handle.
+    if (isZ) {
+      const { inner, outer } = orderedHandleWedge(state.inner, state.outer);
+      if (angleInArrowBand(angle, inner, outer)) dragType = 'arrow';
+    } else if (xyAngleInArrowBand(angle, state.inner, state.outer)) {
       dragType = 'arrow';
-      lastAngle = angle;
-    } else if (distance < radius * 0.2) {
-      // Clicked in center area - rotate entire wedge
-      dragType = 'rotate';
-      lastAngle = angle;
-    } else if (distance >= radius * 0.6 && distance <= radius * 1.2) {
-      // Clicked near the wedge edges - adjust inner/outer angle
-      const innerAngle = ((wedgeAngleInner % 360) + 360) % 360;
-      const outerAngle = ((wedgeAngleOuter % 360) + 360) % 360;
-      const innerDist = angularDistance(angle, innerAngle);
-      const outerDist = angularDistance(angle, outerAngle);
-
-      dragType = innerDist < outerDist ? 'inner' : 'outer';
-      lastAngle = angle;
     }
-    
+
+    if (!dragType && distance < radius * 0.2) {
+      dragType = 'rotate';
+    } else if (!dragType && distance >= radius * 0.6 && distance <= radius * 1.2) {
+      const innerDist = angularDistance(angle, normalizeAngle(state.inner));
+      const outerDist = angularDistance(angle, normalizeAngle(state.outer));
+      dragType = innerDist < outerDist ? 'inner' : 'outer';
+    }
+
     if (dragType) {
       isDragging = true;
+      lastAngle = angle;
     }
   });
-  
-  // Bind move/up to document so the drag keeps tracking the pointer even when
-  // it leaves the canvas, and only ends when the left button is released.
+
+  // Keep tracking after the pointer leaves the canvas until the left button is released.
   document.addEventListener('mousemove', (e) => {
     if (!isDragging) return;
-    
-    const rect = angleWedgeCanvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const dx = x - cx;
-    const dy = y - cy;
-    
-    const angle = angleFromCanvasDelta(dx, dy);
-    
+    const { x, y } = canvasPoint(e);
+    const angle = pointerAngle(x - cx, y - cy);
+
     if (dragType === 'rotate' || dragType === 'arrow') {
-      const rotated = rotateHandleWedge(wedgeAngleInner, wedgeAngleOuter, angle - lastAngle);
-      wedgeAngleInner = rotated.inner;
-      wedgeAngleOuter = rotated.outer;
+      const rotated = isZ
+        ? rotateHandleWedge(state.inner, state.outer, angle - lastAngle)
+        : rotateXYWedge(state.inner, state.outer, angle - lastAngle);
+      state.inner = rotated.inner;
+      state.outer = rotated.outer;
     } else if (dragType === 'inner') {
-      wedgeAngleInner = clampHandleAngle(angle);
+      state.inner = isZ ? clampHandleAngle(angle) : normalizeAngle(angle);
     } else if (dragType === 'outer') {
-      wedgeAngleOuter = clampHandleAngle(angle);
+      state.outer = isZ ? clampHandleAngle(angle) : normalizeAngle(angle);
     }
-    
+
     lastAngle = angle;
-    
-    updateAngleDisplay();
-    drawAngleWedge(ctx, cx, cy, radius);
-    
-    // Update preview in real-time
+    updateDisplay();
+    draw();
     _previewAngleFaces();
   });
-  
+
   document.addEventListener('mouseup', () => {
     if (isDragging) {
-      // Snap to notches only when the drag ends, so the handle moves freely during drag
-      const snapped = snapWedge(wedgeAngleInner, wedgeAngleOuter, dragType);
-      wedgeAngleInner = snapped.inner;
-      wedgeAngleOuter = snapped.outer;
-      updateAngleDisplay();
-      drawAngleWedge(ctx, cx, cy, radius);
+      const snapped = isZ
+        ? snapWedge(state.inner, state.outer, dragType)
+        : snapXYWedge(state.inner, state.outer, dragType);
+      state.inner = snapped.inner;
+      state.outer = snapped.outer;
+      updateDisplay();
+      draw();
       _previewAngleFaces();
     }
     isDragging = false;
     dragType = null;
   });
-  
-  // No mouseleave handler: leaving the canvas must not cancel the drag.
-  
-  angleWedgeCanvas.addEventListener('dblclick', () => {
-    wedgeAngleInner = 45;
-    wedgeAngleOuter = 135;
-    updateAngleDisplay();
-    drawAngleWedge(ctx, cx, cy, radius);
+
+  canvas.addEventListener('dblclick', () => {
+    state.inner = isZ ? 45 : 0;
+    state.outer = isZ ? 135 : 360;
+    updateDisplay();
+    draw();
+    _previewAngleFaces();
   });
 }
 
-function drawAngleWedge(ctx, cx, cy, radius) {
+function initAngleZDial() {
+  initAngleDial(angleZCanvas, angleZInnerVal, angleZOuterVal, angleZState, 'z');
+}
+
+function initAngleXYDial() {
+  initAngleDial(angleXYCanvas, angleXYInnerVal, angleXYOuterVal, angleXYState, 'xy');
+}
+
+function drawAngleZDial(ctx, cx, cy, radius, state) {
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  
-  // Draw the visible dial as a 220° sector running 340°→200°, so the 140°
-  // cutout sits symmetrically on the western side, centred on West (270°).
+
+  // The Z dial is a 220° sector running 340°→200°, leaving the western cutout.
   const dialStartAngle = dialCanvasAngle(DIAL_START_ANGLE);
   const dialEndAngle = dialStartAngle + DIAL_VISIBLE_ARC * (Math.PI / 180);
   ctx.beginPath();
@@ -2585,48 +2595,77 @@ function drawAngleWedge(ctx, cx, cy, radius) {
   ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
   ctx.lineWidth = 2;
   ctx.stroke();
-  
-  // Draw wedge
-  // Coordinate system: 0° = up/top, clockwise. Canvas: 0° = right, clockwise
-  // Convert: canvasAngle = wedgeAngle - 90
-  const { inner: innerAngle, outer: outerAngle } = orderedHandleWedge(wedgeAngleInner, wedgeAngleOuter);
+
+  const { inner: innerAngle, outer: outerAngle } = orderedHandleWedge(state.inner, state.outer);
   const arc = clockwiseArc(innerAngle, outerAngle);
   const startAngle = dialCanvasAngle(innerAngle);
   const endAngle = startAngle + arc * (Math.PI / 180);
-  
   ctx.beginPath();
   ctx.moveTo(cx, cy);
   ctx.arc(cx, cy, radius * 0.8, startAngle, endAngle, false);
   ctx.closePath();
-  
+
   const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   ctx.fillStyle = accentColor + '40';
   ctx.fill();
   ctx.strokeStyle = accentColor;
   ctx.lineWidth = 2;
   ctx.stroke();
-  
-  // Draw handles
-  drawWedgeHandle(ctx, cx, cy, radius, wedgeAngleInner);
-  drawWedgeHandle(ctx, cx, cy, radius, wedgeAngleOuter);
-  
-  // Draw arrow in the middle between handles to show face normal direction
-  drawNormalArrow(ctx, cx, cy, radius);
-  
-  // Draw notches
-  drawWedgeNotches(ctx, cx, cy, radius);
+
+  drawDialHandle(ctx, cx, cy, radius, dialCanvasAngle(mirrorAngle(state.inner)));
+  drawDialHandle(ctx, cx, cy, radius, dialCanvasAngle(mirrorAngle(state.outer)));
+  drawDialNotches(ctx, cx, cy, radius, [0, 90, 180], dialCanvasAngle);
+  drawAxisArrow(ctx, 78, 120, 0, -20, '#6a9ae7', 'Z');
 }
 
-function drawWedgeHandle(ctx, cx, cy, radius, angle) {
-  const normalized = mirrorAngle(angle);
-  if (normalized > HANDLE_MAX_ANGLE) return;
-  const handleRadius = 5; // Slightly smaller for 70% size
+function drawAngleXYDial(ctx, cx, cy, radius, state) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
+  // Full circle: every direction is available, including the western half.
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface2').trim();
+  ctx.fill();
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // XY angles increase counterclockwise. Canvas angles run clockwise, so the
+  // wedge arc runs from startAngle down to endAngle.
+  const innerAngle = normalizeAngle(state.inner);
+  const outerAngle = state.outer === 360 ? 360 : normalizeAngle(state.outer);
+  const arc = xyWedgeArc(state.inner, state.outer);
+  const startAngle = xyDialCanvasAngle(innerAngle);
+  const endAngle = startAngle - arc * (Math.PI / 180);
+  ctx.beginPath();
+  if (arc >= 360) {
+    ctx.arc(cx, cy, radius * 0.8, 0, Math.PI * 2);
+  } else {
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius * 0.8, startAngle, endAngle, true);
+    ctx.closePath();
+  }
+
+  const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  ctx.fillStyle = accentColor + '40';
+  ctx.fill();
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(innerAngle));
+  drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(outerAngle));
+  drawDialNotches(ctx, cx, cy, radius, [0, 90, 180, 270], xyDialCanvasAngle);
+  drawAxisArrow(ctx, 6, 120, 20, 0, '#ee7979', 'X');
+  drawAxisArrow(ctx, 6, 120, 0, -20, '#5fc083', 'Y');
+}
+
+function drawDialHandle(ctx, cx, cy, radius, canvasAngle) {
+  const handleRadius = 5;
   const handleDistance = radius * 0.9;
-  
-  const canvasAngle = dialCanvasAngle(normalized);
   const x = cx + handleDistance * Math.cos(canvasAngle);
   const y = cy + handleDistance * Math.sin(canvasAngle);
-  
+
   ctx.beginPath();
   ctx.arc(x, y, handleRadius, 0, Math.PI * 2);
   ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
@@ -2636,21 +2675,17 @@ function drawWedgeHandle(ctx, cx, cy, radius, angle) {
   ctx.stroke();
 }
 
-function drawWedgeNotches(ctx, cx, cy, radius) {
-  // Notches only on the handle range: 0°=top, 90°=right, 180°=bottom.
-  const notchAngles = [0, 90, 180];
+function drawDialNotches(ctx, cx, cy, radius, notchAngles, canvasAngleFn) {
   const notchLength = 8;
-  
   ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
   ctx.lineWidth = 1;
-  
+
   for (const angle of notchAngles) {
-    const canvasAngle = dialCanvasAngle(angle);
+    const canvasAngle = canvasAngleFn(angle);
     const x1 = cx + (radius - notchLength) * Math.cos(canvasAngle);
     const y1 = cy + (radius - notchLength) * Math.sin(canvasAngle);
     const x2 = cx + radius * Math.cos(canvasAngle);
     const y2 = cy + radius * Math.sin(canvasAngle);
-    
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
@@ -2658,55 +2693,37 @@ function drawWedgeNotches(ctx, cx, cy, radius) {
   }
 }
 
-function drawNormalArrow(ctx, cx, cy, radius) {
-  // Middle of the clockwise arc from inner to outer (matches the drawn wedge)
-  const middleAngle = wedgeMiddleAngle(wedgeAngleInner, wedgeAngleOuter);
-  
-  // Draw arrow pointing in the middle direction
-  // Coordinate system: 0° = up/top, so convert to canvas coordinates (0° = right)
-  const arrowLength = radius * 0.6;
-  
-  const canvasAngle = dialCanvasAngle(middleAngle);
-  const x = cx + arrowLength * Math.cos(canvasAngle);
-  const y = cy + arrowLength * Math.sin(canvasAngle);
-  
-  // Draw arrow line
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(x, y);
-  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  
-  // Draw arrowhead
-  const headLength = 10;
-  const headAngle = Math.PI / 6; // 30 degrees
-  
-  const headX1 = x - headLength * Math.cos(canvasAngle - headAngle);
-  const headY1 = y - headLength * Math.sin(canvasAngle - headAngle);
-  const headX2 = x - headLength * Math.cos(canvasAngle + headAngle);
-  const headY2 = y - headLength * Math.sin(canvasAngle + headAngle);
-  
+function drawAxisArrow(ctx, x, y, dx, dy, color, label) {
+  const endX = x + dx;
+  const endY = y + dy;
+  const angle = Math.atan2(dy, dx);
+  const head = 4;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(headX1, headY1);
-  ctx.lineTo(headX2, headY2);
-  ctx.closePath();
-  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  ctx.fill();
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - head * Math.cos(angle - 0.5), endY - head * Math.sin(angle - 0.5));
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - head * Math.cos(angle + 0.5), endY - head * Math.sin(angle + 0.5));
+  ctx.stroke();
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, endX + 4, endY);
+  ctx.restore();
 }
 
-function updateAngleDisplay() {
-  if (angleInnerVal && angleOuterVal) {
-    // All angles use the consistent coordinate system: 0° = up/top, clockwise
-    // Convert from -180 to 180 range to 0-360 display range
-    const innerDisplay = mirrorAngle(wedgeAngleInner);
-    const outerDisplay = mirrorAngle(wedgeAngleOuter);
-    // Keep the displayed angle values integer-based.
-    const format = angle => String(Math.round(angle));
-    angleInnerVal.value = format(innerDisplay);
-    angleOuterVal.value = format(outerDisplay);
-  }
+function updateAngleDisplay(state, innerVal, outerVal, isZ) {
+  if (!innerVal || !outerVal) return;
+  const displayAngle = isZ ? mirrorAngle : normalizeXYAngle;
+  innerVal.value = String(Math.round(displayAngle(state.inner)));
+  outerVal.value = String(Math.round(displayAngle(state.outer)));
 }
 
 function _canvasNDC(e) {
@@ -4350,14 +4367,30 @@ function refreshExclusionOverlay() {
 // "Colour" tab can offer one entry per colour the mesh really uses.
 
 
-/** Collect faces whose normal angle to global +Z matches the dial. */
-function _collectAngleFaces() {
+/** Collect faces whose normal angle to global +Z matches the Z dial. */
+function _collectZAngleFaces() {
   if (!currentGeometry) return [];
   return collectAngleFaces(
     currentGeometry.attributes.position.array,
-    wedgeAngleInner,
-    wedgeAngleOuter,
+    angleZState.inner,
+    angleZState.outer,
   );
+}
+
+/** Collect faces whose XY normal projection matches the full-circle XY dial. */
+function _collectXYAngleFaces() {
+  if (!currentGeometry) return [];
+  return collectXYAngleFaces(
+    currentGeometry.attributes.position.array,
+    angleXYState.inner,
+    angleXYState.outer,
+  );
+}
+
+/** Intersection of the Z and XY filters: Z restricts polar angle and XY restricts direction. */
+function _collectAllAngleFaces() {
+  const zFaces = new Set(_collectZAngleFaces());
+  return _collectXYAngleFaces().filter(face => zFaces.has(face));
 }
 
 /** Preview the faces that would be affected by the current angle settings. */
@@ -4367,7 +4400,7 @@ function _previewAngleFaces() {
     return;
   }
 
-  const affectedFaces = new Set(_collectAngleFaces());
+  const affectedFaces = new Set(_collectAllAngleFaces());
   if (affectedFaces.size > 0) {
     // Use the same colors as brush hover: yellow for Add mode, grey for Remove mode
     const isErase = selectionMode !== eraseMode;
@@ -4383,11 +4416,11 @@ function _previewAngleFaces() {
   }
 }
 
-/** Apply the current angle settings to the selection. */
+/** Apply the current Z and XY angle settings to the selection. */
 function _applyAngleFaces() {
   if (!currentGeometry || !paintTree) return;
 
-  const affectedFaces = _collectAngleFaces();
+  const affectedFaces = _collectAllAngleFaces();
   if (affectedFaces.length > 0) {
     // Apply to selection based on current mode (same logic as brush)
     const erase = selectionMode !== eraseMode;
