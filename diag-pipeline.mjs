@@ -16,7 +16,7 @@ import { regularizeMesh } from './js/regularize.js';
 import { applyDisplacement } from './js/displacement.js';
 import { decimate } from './js/decimation.js';
 import { resolveTJunctions } from './js/meshRepair.js';
-import { buildFaceWeights } from './js/exclusion.js';
+import { buildFaceWeights } from './js/mask.js';
 
 // ── settings: the screenshot scenario (rack, dots, 0.2mm, 2M tris, amp 0.5) ──
 const refineLength = +(process.argv[3] || 0.2);

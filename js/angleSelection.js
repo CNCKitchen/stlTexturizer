@@ -231,6 +231,13 @@ export function normalizeXYAngle(angle) {
   return angle === 360 ? 360 : normalizeAngle(angle);
 }
 
+// Step an XY angle cyclically. Keep 360° as the full-circle endpoint when it
+// is reached exactly; crossing either boundary wraps through the other side.
+export function stepXYAngle(angle, delta) {
+  const next = normalizeXYAngle(angle) + delta;
+  return next < 0 || next > 360 ? normalizeAngle(next) : next;
+}
+
 // A zero-width 0°–0° wedge is the full circle, represented as 0°–360°.
 export function normalizeXYWedge(inner, outer) {
   const a = normalizeXYAngle(inner);

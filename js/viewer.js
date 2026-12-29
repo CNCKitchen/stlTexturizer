@@ -25,7 +25,7 @@ let axesGroup = null;
 let dimensionGroup = null;
 let wireframeLines = null;   // LineSegments overlay, or null when hidden
 let wireframeVisible = false;
-let exclusionMesh = null;    // flat orange overlay for user-excluded faces
+let maskMesh = null;    // flat orange overlay for user-excluded faces
 let hoverMesh = null;        // semi-transparent yellow bucket-fill preview
 let _maskMaterial = null;
 let _hoverMaterial = null;
@@ -1085,11 +1085,11 @@ export function setViewerTheme(isLight) {
  *
  * @param {THREE.BufferGeometry|null} overlayGeo
  */
-export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0) {
-  if (exclusionMesh) {
-    scene.remove(exclusionMesh);
-    exclusionMesh.geometry.dispose();
-    exclusionMesh = null;
+export function setMaskOverlay(overlayGeo, color = 0xff6600, opacity = 1.0) {
+  if (maskMesh) {
+    scene.remove(maskMesh);
+    maskMesh.geometry.dispose();
+    maskMesh = null;
   }
   if (!overlayGeo || overlayGeo.attributes.position.count === 0) { requestRender(); return; }
   if (!_maskMaterial) {
@@ -1107,9 +1107,9 @@ export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0)
     _maskMaterial.opacity = opacity;
     _maskMaterial.transparent = opacity < 1.0;
   }
-  exclusionMesh = new THREE.Mesh(overlayGeo, _maskMaterial);
-  exclusionMesh.renderOrder = 1;
-  scene.add(exclusionMesh);
+  maskMesh = new THREE.Mesh(overlayGeo, _maskMaterial);
+  maskMesh.renderOrder = 1;
+  scene.add(maskMesh);
   requestRender();
 }
 

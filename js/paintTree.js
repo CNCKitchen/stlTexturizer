@@ -41,7 +41,7 @@ export class PaintTree {
   /**
    * @param {object} base
    *   positions   Float32Array  base mesh, non-indexed (xyz per corner)
-   *   vertId      Uint32Array   welded vertex id per corner (exclusion.js buildAdjacency)
+   *   vertId      Uint32Array   welded vertex id per corner (mask.js buildAdjacency)
    *   vertCount   number        welded vertex count
    *   adjacency   Array<Array<{neighbor:number}>>  per base face
    *   faceNormals Float32Array  unit face normal per base face (xyz)

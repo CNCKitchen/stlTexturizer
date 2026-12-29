@@ -2204,6 +2204,7 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   align-items: flex-start;
   gap: 4px;
   margin-top: auto;
+  width: 100%;
 }
 
 #angle-z-canvas, #angle-xy-canvas {
@@ -2219,6 +2220,40 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   gap: 8px;
   font-size: 11px;
   color: var(--text-muted);
+  width: 100%;
+}
+
+.angle-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 68px;
+  min-width: 0;
+}
+
+.angle-step-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 14px;
+}
+
+.angle-step-btn {
+  width: 14px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface2);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 10px;
+  cursor: pointer;
+}
+
+.angle-step-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 /* Colour grid for small color counts (<10 colors) - rows for better vertical space */

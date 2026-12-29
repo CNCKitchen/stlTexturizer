@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWireframe,
          getControls, getCamera, getCurrentMesh,
-         setExclusionOverlay, setFaceColorOverlay, setHoverPreview, setViewerTheme,
+         setMaskOverlay, setFaceColorOverlay, setHoverPreview, setViewerTheme,
          setProjection, requestRender,
          clearDiagOverlays, setDiagEdges, addDiagFaces,
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
@@ -17,7 +17,7 @@ import { normalizeAngle, clockwiseArc, mirrorAngle, clampHandleAngle, orderedHan
          snapWedge, collectAngleFaces, HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE,
          DIAL_START_ANGLE, DIAL_VISIBLE_ARC,
          xyDialCanvasAngle, xyAngleFromCanvasDelta, xyAngleInArrowBand,
-         rotateXYWedge, snapXYWedge, collectXYAngleFaces, normalizeXYAngle, normalizeXYWedge, xyWedgeArc } from './angleSelection.js';
+         rotateXYWedge, snapXYWedge, collectXYAngleFaces, normalizeXYAngle, normalizeXYWedge, xyWedgeArc, stepXYAngle } from './angleSelection.js';
 import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
@@ -34,8 +34,8 @@ import { runExportPipeline }  from './exportPipeline.js';
 import { runPreviewPipeline, computeFaceNormals } from './previewPipeline.js';
 import { exportSTL, export3MF } from './exporter.js';
 import { buildAdjacency, bucketFill,
-         buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js';
-import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
+         buildMaskOverlayGeo, buildFaceWeights } from './mask.js';
+import { buildSoftMask, softPaintedFaces } from './softMask.js';
 import { PaintTree } from './paintTree.js';
 import { usedColorIndices, countColors, facesOfColors, cornerColors } from './faceColors.js';
 import { runFastDiagnostics, runExpensiveDiagnostics,
@@ -91,7 +91,7 @@ let _paintCoverCache   = new Map();   // per (slot, geometry): paint arrays for 
 let triangleAdjacency  = null;        // Array from buildAdjacency
 let triangleCentroids  = null;        // Float32Array from buildAdjacency
 let triangleFaceNormals = null;       // Float32Array — local-space unit face normal per tri
-let exclusionTool      = null;        // 'brush' | 'bucket' | null
+let maskTool      = null;        // 'brush' | 'bucket' | null
 let eraseMode          = false;
 let brushIsRadius      = true;
 let brushRadius        = 5.0;
@@ -1176,7 +1176,7 @@ function populateLanguageSelector() {
       const sy = currentBounds.size.y.toFixed(2);
       const sz = currentBounds.size.z.toFixed(2);
       _setMeshInfo(triCount, mb, sx, sy, sz);
-      refreshExclusionOverlay();
+      refreshMaskOverlay();
       if (lastFastDiag) renderFastDiag(lastFastDiag);
       if (lastAdvancedDiag) renderAdvancedDiag(lastAdvancedDiag);
     }
@@ -1945,7 +1945,7 @@ function wireEvents() {
     // The plane handles hide while a click tool is active; switching the cut on
     // hands the mouse to them so it can be placed first.
     if (sectionToggle.checked) {
-      if (exclusionTool) setExclusionTool(null);
+      if (maskTool) setMaskTool(null);
       if (placeOnFaceActive) togglePlaceOnFace(false);
       if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     }
@@ -1959,10 +1959,10 @@ function wireEvents() {
 
   // ── Exclusion tool wiring ─────────────────────────────────────────────────
 
-  maskBrushBtn.addEventListener('click', () => setExclusionTool('brush'));
-  maskBucketBtn.addEventListener('click', () => setExclusionTool('bucket'));
-  maskColorBtn.addEventListener('click', () => setExclusionTool('color'));
-  maskAngleBtn.addEventListener('click', () => setExclusionTool('angle'));
+  maskBrushBtn.addEventListener('click', () => setMaskTool('brush'));
+  maskBucketBtn.addEventListener('click', () => setMaskTool('bucket'));
+  maskColorBtn.addEventListener('click', () => setMaskTool('color'));
+  maskAngleBtn.addEventListener('click', () => setMaskTool('angle'));
   maskAngleApplyBtn.addEventListener('click', _applyAngleFaces);
 
   // ── Angle dial controls ─────────────────────────────────────────────────
@@ -1979,7 +1979,11 @@ function wireEvents() {
       const current = Number.isFinite(value) ? value : 0;
       const min = Number(input.min);
       const max = Number(input.max);
-      const next = Math.max(min, Math.min(max, current + Number(btn.dataset.angleDelta)));
+      const delta = Number(btn.dataset.angleDelta);
+      // XY is a full circle and wraps; Z retains its handle limits.
+      const next = input.id.startsWith('angle-xy-')
+        ? stepXYAngle(current, delta)
+        : Math.max(min, Math.min(max, current + delta));
       input.value = String(next);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -1988,7 +1992,7 @@ function wireEvents() {
 
   // Shift key toggles erase mode and provides visual feedback
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Shift' && exclusionTool) {
+    if (e.key === 'Shift' && maskTool) {
       eraseMode = true;
       // Visual feedback: highlight the opposite mode button and remove active from current
       if (selectionMode) {
@@ -2024,7 +2028,7 @@ function wireEvents() {
     maskBrushModeRow.classList.add('hidden');
     maskRadiusRow.classList.add('hidden');
     maskHardnessRow.classList.add('hidden');
-    canvas.style.cursor = exclusionTool ? 'crosshair' : '';
+    canvas.style.cursor = maskTool ? 'crosshair' : '';
     brushCursorEl.style.display = 'none';
   });
 
@@ -2032,10 +2036,10 @@ function wireEvents() {
     brushIsRadius = true;
     maskBrushRadiusBtn.classList.add('active');
     maskBrushSingleBtn.classList.remove('active');
-    if (exclusionTool === 'brush') maskBrushModeRow.classList.remove('hidden');
-    if (exclusionTool === 'brush') maskRadiusRow.classList.remove('hidden');
-    if (exclusionTool === 'brush' && brushPrecision) maskHardnessRow.classList.remove('hidden');
-    if (exclusionTool === 'brush') canvas.style.cursor = 'none';
+    if (maskTool === 'brush') maskBrushModeRow.classList.remove('hidden');
+    if (maskTool === 'brush') maskRadiusRow.classList.remove('hidden');
+    if (maskTool === 'brush' && brushPrecision) maskHardnessRow.classList.remove('hidden');
+    if (maskTool === 'brush') canvas.style.cursor = 'none';
   });
 
   // Standard marks whole triangles (hard only); Precision refines under the
@@ -2044,7 +2048,7 @@ function wireEvents() {
     brushPrecision = on;
     maskBrushStandardBtn.classList.toggle('active', !on);
     maskBrushPrecisionBtn.classList.toggle('active', on);
-    maskHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && on));
+    maskHardnessRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius && on));
     updateBrushCursorHardness();
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
@@ -2109,7 +2113,7 @@ function wireEvents() {
 
   maskClearBtn.addEventListener('click', () => {
     if (paintTree) paintTree.clearLayer(_activeSlot());
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   });
 
   maskAddAllBtn.addEventListener('click', () => {
@@ -2118,7 +2122,7 @@ function wireEvents() {
     paintTree.paintFaces(_activeSlot(), faces, false);
     maskModeChosen = true;
     updateMaskModeButtons();
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
     updatePreview();
   });
 
@@ -2134,20 +2138,20 @@ function wireEvents() {
   // buttons do this — programmatic setSelectionMode() calls (project load,
   // session restore) must not activate a paint tool.
   maskModeAddBtn.addEventListener('click', () => {
-    const tool = exclusionTool; // changing the mode drops the active tool
+    const tool = maskTool; // changing the mode drops the active tool
     maskModeChosen = true;
     setSelectionMode(false);   // early-returns if already add…
     updateMaskModeButtons();   // …so refresh the highlight explicitly
     // Restore the tool that was active before the mode switch.
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    if (!maskTool) setMaskTool(tool || 'bucket');
   });
   maskModeRemoveBtn.addEventListener('click', () => {
-    const tool = exclusionTool;
+    const tool = maskTool;
     maskModeChosen = true;
     setSelectionMode(true);
     updateMaskModeButtons();
     // Restore the tool that was active before the mode switch.
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    if (!maskTool) setMaskTool(tool || 'bucket');
   });
 
   // ── Canvas mouse events for exclusion painting ────────────────────────────
@@ -2173,7 +2177,7 @@ function wireEvents() {
     }
 
     // Pressing on the stamp's patch grabs it — no tool needed.
-    if (!exclusionTool && !placeOnFaceActive && !rotateActive) {
+    if (!maskTool && !placeOnFaceActive && !rotateActive) {
       const hit = _stampPatchHit(e);
       if (hit) {
         e.preventDefault();
@@ -2191,13 +2195,13 @@ function wireEvents() {
       return;
     }
 
-    if (!exclusionTool || !paintTree) return;
+    if (!maskTool || !paintTree) return;
 
     // Only Brush and Fill mutate the selection. Angle and Colour are helpers;
     // their viewport presses must leave the camera controls untouched.
-    if (exclusionTool !== 'brush' && exclusionTool !== 'bucket') return;
+    if (maskTool !== 'brush' && maskTool !== 'bucket') return;
 
-    if (exclusionTool === 'bucket') {
+    if (maskTool === 'bucket') {
       e.preventDefault();
       _lastHoverTriIdx = -1;
       setHoverPreview(null);
@@ -2208,7 +2212,7 @@ function wireEvents() {
         const filled = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
         // Persistent selection: Add paints, Remove erases; Shift inverts.
         paintTree.paintFaces(_activeSlot(), filled, selectionMode !== eraseMode);
-        refreshExclusionOverlay();
+        refreshMaskOverlay();
         _lastHoverTriIdx = -1;
         setHoverPreview(null);
       }
@@ -2233,7 +2237,7 @@ function wireEvents() {
 
   canvas.addEventListener('mousemove', (e) => {
     // Paint-Events sofort verarbeiten (jeder Event zaehlt fuer lueckenloses Malen)
-    if (isPainting && exclusionTool === 'brush') {
+    if (isPainting && maskTool === 'brush') {
       paintAt(e);
       // Cursor-Update kann warten
       _pendingHoverEvent = e;
@@ -2261,11 +2265,11 @@ function wireEvents() {
         }
         if (currentGeometry) _updateStampHoverCursor(ev);
         if (placeOnFaceActive && currentGeometry) { updatePlaceOnFaceHover(ev); return; }
-        if (exclusionTool === 'brush') {
+        if (maskTool === 'brush') {
           updateBrushCursor(ev);
           if (!isPainting && currentGeometry) updateBrushHover(ev);
           _updateShiftLinePreview(ev);
-        } else if (exclusionTool === 'bucket' && !isPainting && currentGeometry) {
+        } else if (maskTool === 'bucket' && !isPainting && currentGeometry) {
           updateBucketHover(ev);
         }
       });
@@ -2274,7 +2278,7 @@ function wireEvents() {
 
   canvas.addEventListener('mouseleave', () => {
     _lastHoverTriIdx = -1;
-    if (exclusionTool === 'angle') {
+    if (maskTool === 'angle') {
       // Moving from the viewport back to the sidebar must not erase the
       // angle preview; recompute it so the highlight stays visible.
       _previewAngleFaces();
@@ -2322,7 +2326,7 @@ function wireEvents() {
       if (rotateActive) toggleRotateMode(false);
       if (placeOnFaceActive) togglePlaceOnFace(false);
       if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
-      if (exclusionTool) setExclusionTool(null);
+      if (maskTool) setMaskTool(null);
       licenseOverlay.classList.add('hidden');
       imprintOverlay.classList.add('hidden');
       closeStepDialog();
@@ -2345,7 +2349,7 @@ function setSelectionMode(include, { clear = true } = {}) {
   // reset-to-default; those call sites manage maskModeChosen themselves.
   if (!include) maskModeChosen = true;
   updateMaskModeButtons();
-  if (exclusionTool) setExclusionTool(null);
+  if (maskTool) setMaskTool(null);
   // NOTE: maskSectionHeading and maskHint elements don't exist in current HTML
   // maskSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
   // maskHint.textContent = selectionMode
@@ -2357,7 +2361,7 @@ function setSelectionMode(include, { clear = true } = {}) {
   // (Switching layers passes clear:false: the paint is the other
   // layer's, already in its own mode.)
   // if (clear && paintTree) paintTree.clearLayer(_activeSlot());
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 }
 
 // Add is the default mode; Remove is highlighted when it is selected.
@@ -2371,77 +2375,77 @@ function updateMaskModeButtons() {
   maskModeRemoveBtn.setAttribute('aria-pressed', String(removeOn));
 }
 
-function setExclusionTool(tool) {
+function setMaskTool(tool) {
   // Clicking the active tool toggles it off; passing null always deactivates
-  // All masking tabs share exclusionTool; switching tabs keeps one active tool.
+  // All masking tabs share maskTool; switching tabs keeps one active tool.
   
 
-  exclusionTool = (exclusionTool === tool) ? null : tool;
+  maskTool = (maskTool === tool) ? null : tool;
 
   // Switching away from Brush ends any active stroke and restores the camera.
-  if (exclusionTool !== 'brush') {
+  if (maskTool !== 'brush') {
     isPainting = false;
     _strokeLastPoint = null;
     getControls().enabled = true;
   }
 
-  setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive);
+  setSectionHandlesLocked(!!maskTool || placeOnFaceActive);
 
   // Deactivate place-on-face and rotate if an exclusion tool is being activated
-  if (exclusionTool && placeOnFaceActive) togglePlaceOnFace(false);
-  if (exclusionTool && rotateActive) toggleRotateMode(false);
-  if (exclusionTool && stampPlaceActive) toggleStampPlace(false);
+  if (maskTool && placeOnFaceActive) togglePlaceOnFace(false);
+  if (maskTool && rotateActive) toggleRotateMode(false);
+  if (maskTool && stampPlaceActive) toggleStampPlace(false);
 
   // Activating any masking tool engages the masking UI — highlight the mode
   // the paint will apply under (exclude unless include-only was chosen).
-  if (exclusionTool && !maskModeChosen) {
+  if (maskTool && !maskModeChosen) {
     maskModeChosen = true;
     updateMaskModeButtons();
   }
 
   // Exit 3D displacement preview when a masking tool is activated
-  if (exclusionTool && settings.useDisplacement) {
+  if (maskTool && settings.useDisplacement) {
     settings.useDisplacement = false;
     dispPreviewToggle.checked = false;
     toggleDisplacementPreview(false);
   }
-  maskBrushBtn.classList.toggle('active', exclusionTool === 'brush');
-  maskBrushBtn.setAttribute('aria-pressed', String(exclusionTool === 'brush'));
-  maskBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
-  maskBucketBtn.setAttribute('aria-pressed', String(exclusionTool === 'bucket'));
-  maskColorBtn.classList.toggle('active', exclusionTool === 'color');
-  maskColorBtn.setAttribute('aria-pressed', String(exclusionTool === 'color'));
-  maskAngleBtn.classList.toggle('active', exclusionTool === 'angle');
-  maskAngleBtn.setAttribute('aria-pressed', String(exclusionTool === 'angle'));
+  maskBrushBtn.classList.toggle('active', maskTool === 'brush');
+  maskBrushBtn.setAttribute('aria-pressed', String(maskTool === 'brush'));
+  maskBucketBtn.classList.toggle('active', maskTool === 'bucket');
+  maskBucketBtn.setAttribute('aria-pressed', String(maskTool === 'bucket'));
+  maskColorBtn.classList.toggle('active', maskTool === 'color');
+  maskColorBtn.setAttribute('aria-pressed', String(maskTool === 'color'));
+  maskAngleBtn.classList.toggle('active', maskTool === 'angle');
+  maskAngleBtn.setAttribute('aria-pressed', String(maskTool === 'angle'));
   
   // Show brush-type row only while brush is active
-  maskBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
+  maskBrushTypeRow.classList.toggle('hidden', maskTool !== 'brush');
   // Show radius row only while brush + radius mode is active
-  maskBrushModeRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  maskRadiusRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  maskHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && brushPrecision));
+  maskBrushModeRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius));
+  maskRadiusRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius));
+  maskHardnessRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius && brushPrecision));
   // Show threshold row only while bucket is active
-  maskThresholdRow.classList.toggle('hidden', exclusionTool !== 'bucket');
+  maskThresholdRow.classList.toggle('hidden', maskTool !== 'bucket');
   // Show angle row only while angle tool is active
-  maskAngleRow.classList.toggle('hidden', exclusionTool !== 'angle');
+  maskAngleRow.classList.toggle('hidden', maskTool !== 'angle');
   // Keep the colour row and palette overlay synchronized with the tool.
   _updateFaceColorRow();
   
-  canvas.style.cursor = (exclusionTool === 'brush' && brushIsRadius) ? 'none' : exclusionTool ? 'crosshair' : '';
+  canvas.style.cursor = (maskTool === 'brush' && brushIsRadius) ? 'none' : maskTool ? 'crosshair' : '';
   // Brush/fill previews are pointer-dependent. The angle preview is persistent
   // while the Angle tool is active, so restore it instead of clearing it.
   _lastHoverTriIdx = -1;
-  if (exclusionTool === 'angle') {
+  if (maskTool === 'angle') {
     _previewAngleFaces();
   } else {
     setHoverPreview(null);
   }
   // Hide brush cursor if tool deactivated or switched away from radius brush
-  if (!(exclusionTool === 'brush' && brushIsRadius)) {
+  if (!(maskTool === 'brush' && brushIsRadius)) {
     brushCursorEl.style.display = 'none';
   }
   // Re-enable controls if tool was deactivated mid-paint
-  if (!exclusionTool) {
+  if (!maskTool) {
     isPainting = false;
     getControls().enabled = true;
     const dbg = document.getElementById('masking-tri-debug');
@@ -3144,7 +3148,7 @@ function _mapEntryInUse(entry) {
 function _activateLayer(idx, { commitUndo = true } = {}) {
   if (idx === activeLayer || idx < 0 || idx >= layers.length) return;
   _flushUndoCapture();
-  if (exclusionTool) setExclusionTool(null);
+  if (maskTool) setMaskTool(null);
   _storeActiveLayer();
   activeLayer = idx;
   _undoApplyDepth++;
@@ -3169,7 +3173,7 @@ function _materialiseActiveLayer() {
     maskModeChosen = !!L.maskModeChosen || selectionMode;
     updateMaskModeButtons();
     _falloffDirty = true;
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   } finally {
     _autoSavePaused = pausedBefore;
   }
@@ -3191,7 +3195,7 @@ function _applyLayerMap(L) {
 function _addLayer() {
   if (layers.length >= MAX_LAYERS) return;
   _flushUndoCapture();
-  if (exclusionTool) setExclusionTool(null);
+  if (maskTool) setMaskTool(null);
   _storeActiveLayer();
   layers.push(_newLayer({ includeOnly: true, maskModeChosen: true }));
   activeLayer = layers.length - 1;
@@ -3202,7 +3206,7 @@ function _addLayer() {
   // first click on a face gives the layer its surface.
   maskModeChosen = true;
   updateMaskModeButtons();
-  if (!exclusionTool) setExclusionTool('bucket');
+  if (!maskTool) setMaskTool('bucket');
   _renderLayerStrip();
   updatePreview();
   _autoSaveSettings();
@@ -3213,7 +3217,7 @@ function _removeLayer(idx) {
   if (layers.length <= 1 || idx < 0 || idx >= layers.length) return;
   _flushUndoCapture();
   if (idx === activeLayer) {
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     layers.splice(idx, 1);
     activeLayer = Math.min(idx, layers.length - 1);
     _syncTreeLayers();
@@ -3374,7 +3378,7 @@ function _pipelineInputs() {
     const faceWeights = (excluded.size > 0 || selectionMode || hasAngleMask)
       ? buildCombinedFaceWeights(currentGeometry, excluded, selectionMode, settings, softFaces)
       : null;
-    const softExclude = softValues ? buildSoftExclusion(vertId, softValues, excluded, selectionMode) : null;
+    const softExclude = softValues ? buildSoftMask(vertId, softValues, excluded, selectionMode) : null;
     const e = parts[0].entry;
     return { positions, faceWeights, softExclude, imageData: e.imageData, imgWidth: e.width, imgHeight: e.height, layers: null, label: _mapLabel(activeMapEntry) };
   }
@@ -3570,12 +3574,12 @@ function _schedulePaintRefresh() {
   if (_paintRefreshRaf) return;
   _paintRefreshRaf = requestAnimationFrame(() => {
     _paintRefreshRaf = 0;
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   });
 }
 function _flushPaintRefresh() {
   if (_paintRefreshRaf) { cancelAnimationFrame(_paintRefreshRaf); _paintRefreshRaf = 0; }
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 }
 
 // ── Place on Face ─────────────────────────────────────────────────────────────
@@ -3583,7 +3587,7 @@ function _flushPaintRefresh() {
 // ── Shift-line preview for brush painting ─────────────────────────────────
 
 function _updateShiftLinePreview(e) {
-  if (!e.ctrlKey || !_lastPaintHitPoint || !exclusionTool || exclusionTool !== 'brush') {
+  if (!e.ctrlKey || !_lastPaintHitPoint || !maskTool || maskTool !== 'brush') {
     _clearShiftLinePreview();
     return;
   }
@@ -3700,7 +3704,7 @@ function toggleStampPlace(active) {
   stampPlaceActive = active;
   stampPlaceBtn.classList.toggle('active', active);
   if (active) {
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     if (placeOnFaceActive) togglePlaceOnFace(false);
     if (rotateActive) toggleRotateMode(false);
     canvas.style.cursor = 'crosshair';
@@ -3712,9 +3716,9 @@ function toggleStampPlace(active) {
       _autoSaveSettings();
     }
     _setStampWheelArmed(false);
-    if (!exclusionTool && !placeOnFaceActive) canvas.style.cursor = '';
+    if (!maskTool && !placeOnFaceActive) canvas.style.cursor = '';
   }
-  setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive || active);
+  setSectionHandlesLocked(!!maskTool || placeOnFaceActive || active);
 }
 
 /**
@@ -3995,7 +3999,7 @@ function _scaleStampBy(factor) {
 
 /** 'move' cursor over the stamp's patch while no tool owns the cursor. */
 function _updateStampHoverCursor(e) {
-  const free = !placeOnFaceActive && !exclusionTool && !stampPlaceActive && !rotateActive && e.buttons === 0;
+  const free = !placeOnFaceActive && !maskTool && !stampPlaceActive && !rotateActive && e.buttons === 0;
   const over = free && !!_stampPatchHit(e);
   if (over === _stampHoverCursor) return;
   _stampHoverCursor = over;
@@ -4058,17 +4062,17 @@ function _endStampDrag() {
 function togglePlaceOnFace(active) {
   placeOnFaceActive = active;
   placeOnFaceBtn.classList.toggle('active', active);
-  setSectionHandlesLocked(!!exclusionTool || active);
+  setSectionHandlesLocked(!!maskTool || active);
 
   if (active) {
     // Deactivate exclusion tool
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     // Deactivate rotate mode
     if (rotateActive) toggleRotateMode(false);
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     canvas.style.cursor = 'crosshair';
   } else {
-    if (!exclusionTool) canvas.style.cursor = '';
+    if (!maskTool) canvas.style.cursor = '';
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
   }
@@ -4088,7 +4092,7 @@ function updatePlaceOnFaceHover(e) {
   }
   if (triIdx === _lastHoverTriIdx) return;
   _lastHoverTriIdx = triIdx;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])));
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set([triIdx])));
 }
 
 function handlePlaceOnFaceClick(e) {
@@ -4166,7 +4170,7 @@ function handlePlaceOnFaceClick(e) {
   dispPreviewToggle.checked = false;
 
   // Deactivate tools but keep the paint (face indices are stable after rotation)
-  exclusionTool     = null;
+  maskTool     = null;
   eraseMode         = false;
   isPainting        = false;
   maskBrushBtn.classList.remove('active');
@@ -4211,7 +4215,7 @@ function handlePlaceOnFaceClick(e) {
   updatePreview();
 
   // Rebuild the paint display with the new vertex positions (face indices unchanged)
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Exit place-on-face mode
   togglePlaceOnFace(false);
@@ -4227,7 +4231,7 @@ function toggleRotateMode(active) {
   if (active) {
     // Deactivate conflicting modes
     if (placeOnFaceActive) togglePlaceOnFace(false);
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
 
     // Snapshot original positions (and the matching pose transform) for reset
@@ -4366,7 +4370,7 @@ function _rotateFinalize() {
   _rebuildPaintTreeKeepingPaint(adjData);
 
   // Rebuild the paint display
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Dispose old preview material so it gets recreated
   if (previewMaterial) {
@@ -4379,14 +4383,14 @@ function _rotateFinalize() {
   updatePreview();
 }
 
-function refreshExclusionOverlay() {
+function refreshMaskOverlay() {
   if (!currentGeometry || !paintTree) return;
 
   _falloffDirty = true;
 
   // Never show the flat-coloured MeshLambertMaterial overlay - the custom
   // shader handles mask visualisation with smooth, view-dependent shading.
-  setExclusionOverlay(null);
+  setMaskOverlay(null);
   const { faces: n, softVertices } = paintTree.countPainted(_activeSlot());
   // The paint tree stores the selection in both modes, so the count is the
   // number of selected faces regardless of Add/Remove.
@@ -4449,7 +4453,7 @@ function _previewAngleFaces() {
     const isErase = selectionMode !== eraseMode;
     const previewColor = isErase ? 0x999999 : 0xffee00;
     setHoverPreview(
-      buildExclusionOverlayGeo(currentGeometry, affectedFaces),
+      buildMaskOverlayGeo(currentGeometry, affectedFaces),
       previewColor
     );
     requestRender();
@@ -4470,7 +4474,7 @@ function _applyAngleFaces() {
     paintTree.paintFaces(_activeSlot(), affectedFaces, erase);
     maskModeChosen = true;
     updateMaskModeButtons();
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
     updatePreview();
     // Clear the preview highlight after applying
     setHoverPreview(null);
@@ -4566,7 +4570,7 @@ function _updateFaceColorRow() {
     maskColorPicker.classList.remove('hidden');
   }
 
-  if (!(exclusionTool === 'color')) {
+  if (!(maskTool === 'color')) {
     _selectedColorIdx = -1;
     _hoveredColorIdx = -1;
     _colorMenuOpen = false;
@@ -4574,7 +4578,7 @@ function _updateFaceColorRow() {
     maskColorSwatch.style.background = '';
     maskColorValue.textContent = '';
   }
-  maskColorRow.classList.toggle('hidden', !(exclusionTool === 'color'));
+  maskColorRow.classList.toggle('hidden', !(maskTool === 'color'));
   _updateColorAddButton();
   _refreshFaceColorOverlay();
 }
@@ -4627,7 +4631,7 @@ function _selectFaceColor(c) {
   paintTree.paintFaces(_activeSlot(), faces, erase);
   maskModeChosen = true;
   updateMaskModeButtons();
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
   updatePreview();
   
   // Update the swatch and value display
@@ -4680,7 +4684,7 @@ function _previewFaceColor(c) {
   const fc = currentFaceColors;
   const p = c * 3;
   setHoverPreview(
-    buildExclusionOverlayGeo(currentGeometry, new Set(faces)),
+    buildMaskOverlayGeo(currentGeometry, new Set(faces)),
     _highlightColor(fc.palette[p], fc.palette[p + 1], fc.palette[p + 2])
   );
   requestRender();
@@ -4696,7 +4700,7 @@ function _refreshFaceColorOverlay() {
   const pos = currentGeometry ? currentGeometry.attributes.position : null;
   const displaced = settings.useDisplacement && !!dispPreviewGeometry;
   const want = !!(fc && pos && pos.count === fc.perFace.length * 3 &&
-                  !displaced && exclusionTool === 'color');
+                  !displaced && maskTool === 'color');
   if (want) {
     // Corners the active layer paints show the textured mesh underneath, so
     // the tint has to leave exactly those alone - fading the whole tint out
@@ -4790,7 +4794,7 @@ function _addSelectedColorFaces() {
   paintTree.paintFaces(_activeSlot(), faces, erase);
   maskModeChosen = true;
   updateMaskModeButtons();
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
   updatePreview();
 
   // Immediate confirmation in the viewport: mark the faces that were just
@@ -4862,14 +4866,14 @@ function updateBrushHover(e) {
     if (_lastHoverTriIdx !== -1 && key === _lastHoverKey) return;
     _lastHoverTriIdx = seed;
     _lastHoverKey = key;
-    setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set(faces)), erase ? 0x999999 : 0xffee00);
+    setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set(faces)), erase ? 0x999999 : 0xffee00);
     return;
   }
   const triIdx = _baseFaceOf(hit.faceIndex, mesh.geometry);
   if (triIdx === _lastHoverTriIdx) return;
   _lastHoverTriIdx = triIdx;
   const eraseSingle = selectionMode !== eraseMode;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])), eraseSingle ? 0x999999 : 0xffee00);
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set([triIdx])), eraseSingle ? 0x999999 : 0xffee00);
 }
 
 function updateBucketHover(e) {
@@ -4882,7 +4886,7 @@ function updateBucketHover(e) {
   }
   const hovered = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
   const eraseBucket = selectionMode !== eraseMode;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, hovered), eraseBucket ? 0x999999 : 0xffee00);
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, hovered), eraseBucket ? 0x999999 : 0xffee00);
 }
 
 // ── Slider helper ─────────────────────────────────────────────────────────────
@@ -5033,7 +5037,7 @@ function loadDefaultCube() {
   // Reset the paint (every layer's strokes indexed the previous mesh)
   _dropPaintGeometry();
   paintTree         = null;
-  exclusionTool     = null;
+  maskTool     = null;
   eraseMode         = false;
   isPainting        = false;
   // Start fresh in Add mode (the default)
@@ -5059,7 +5063,7 @@ function loadDefaultCube() {
   maskHardnessRow.classList.add('hidden');
   maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
-  setExclusionOverlay(null);
+  setMaskOverlay(null);
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
   maskCount.textContent = t('mask.initExcluded');
@@ -5264,7 +5268,7 @@ async function handleModelFile(file, stepSettings = null) {
     // Reset the paint for the new mesh (every layer's strokes indexed the previous one)
     _dropPaintGeometry();
     paintTree         = null;
-    exclusionTool     = null;
+    maskTool     = null;
     eraseMode         = false;
     isPainting        = false;
     // Start fresh in Add mode (the default)
@@ -5290,7 +5294,7 @@ async function handleModelFile(file, stepSettings = null) {
     maskHardnessRow.classList.add('hidden');
     maskThresholdRow.classList.add('hidden');
     canvas.style.cursor = '';
-    setExclusionOverlay(null);
+    setMaskOverlay(null);
     setHoverPreview(null);
     _lastHoverTriIdx = -1;
     maskCount.textContent = t('mask.initExcluded');
@@ -5431,13 +5435,13 @@ function toggleDiagHighlight(kind) {
       addDiagFaces(geo, SHELL_COLORS[s % SHELL_COLORS.length], 0.55);
     }
   } else if (kind === 'intersects' && lastAdvancedDiag && lastAdvancedDiag.intersectFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.intersectFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.intersectFaces);
     addDiagFaces(geo, 0xff0000, 0.7, true);
   } else if (kind === 'bodyIntersects' && lastAdvancedDiag && lastAdvancedDiag.bodyIntersectFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.bodyIntersectFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.bodyIntersectFaces);
     addDiagFaces(geo, 0xf59e0b, 0.7, true);
   } else if (kind === 'overlaps' && lastAdvancedDiag && lastAdvancedDiag.overlapFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.overlapFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.overlapFaces);
     addDiagFaces(geo, 0xf59e0b, 0.7);
   }
 }
@@ -5662,8 +5666,8 @@ function updateFaceMask(geometry, { forceFalloff = false } = {}) {
 
   // Skip expensive per-vertex falloff and boundary edge recomputation while
   // actively masking; both will be recalculated when the masking tool is
-  // deactivated (in setExclusionTool → updateFaceMask with exclusionTool=null).
-  if (forceFalloff || (!exclusionTool && (_falloffDirty || geometry !== _falloffGeometry))) {
+  // deactivated (in setMaskTool → updateFaceMask with maskTool=null).
+  if (forceFalloff || (!maskTool && (_falloffDirty || geometry !== _falloffGeometry))) {
     const f = falloffAttr.array;
     f.fill(1.0);
     typeAttr.array.fill(1.0);
@@ -5679,7 +5683,7 @@ function updateFaceMask(geometry, { forceFalloff = false } = {}) {
     }
     falloffAttr.needsUpdate = true;
     typeAttr.needsUpdate = true;
-    if (!exclusionTool) computeBoundaryEdges(geometry, activeSlot >= 0 ? hards[activeSlot] : null, settings.boundaryFalloff ?? 0);
+    if (!maskTool) computeBoundaryEdges(geometry, activeSlot >= 0 ? hards[activeSlot] : null, settings.boundaryFalloff ?? 0);
     _falloffDirty = false;
     _falloffGeometry = geometry;
   }
@@ -5954,7 +5958,7 @@ function computeBoundaryEdges(geometry, userMaskedFaces, falloff) {
   const edgeFaces = new Map();   // numeric edge key → [face, ...]
   const edgePos   = new Map();   // numeric edge key → [[x,y,z], [x,y,z]]
   // ids < posCount, so a*posCount+b is collision-free below ~94M vertices
-  // (same bound as exclusion.js numEdgeKey).
+  // (same bound as mask.js numEdgeKey).
   const EKM = posCount;
   const ids = new Uint32Array(3);
   const ptx = new Float64Array(3), pty = new Float64Array(3), ptz = new Float64Array(3);
@@ -6227,8 +6231,8 @@ async function toggleDisplacementPreview(enable) {
   settings.useDisplacement = enable;
 
   // Exit surface masking mode when the 3D preview is activated
-  if (enable && exclusionTool) {
-    setExclusionTool(null);
+  if (enable && maskTool) {
+    setMaskTool(null);
   }
 
   // Supersede any in-flight build (a re-enable restarts it).
@@ -7160,7 +7164,7 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   _renderLayerStrip();
 
   // Exit any active painting/place/rotate modes.
-  exclusionTool = null;
+  maskTool = null;
   eraseMode     = false;
   isPainting    = false;
   if (placeOnFaceActive) togglePlaceOnFace(false);
@@ -7203,7 +7207,7 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   // was forced above); no seed = back to the neutral default.
   maskModeChosen = seed.length > 0;
   updateMaskModeButtons();
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Update mesh info display.
   triLimitWarning.classList.add('hidden');
@@ -7717,7 +7721,7 @@ function resetSettingsToDefaults() {
     maskModeChosen         = false;
     updateMaskModeButtons();
     _renderLayerStrip();
-    if (currentGeometry) refreshExclusionOverlay();
+    if (currentGeometry) refreshMaskOverlay();
 
     const defaultIdx = IMAGE_PRESETS.findIndex(p => p.name === DEFAULT_PRESET_NAME);
     if (defaultIdx >= 0) {
@@ -8021,7 +8025,7 @@ async function importProject(file) {
       activeLayer = 0;
       _syncTreeLayers();
       if (loadMode === 'all') _restoreLegacyProjectMask(unzipped);
-      else if (paintTree) refreshExclusionOverlay();
+      else if (paintTree) refreshMaskOverlay();
       await _applyImportedTexture(unzipped, data);
       _renderLayerStrip();
     }
@@ -8053,7 +8057,7 @@ function _restoreLegacyProjectMask(unzipped) {
     _importLegacyMask(_activeSlot(), mask);
     maskModeChosen = true;
     updateMaskModeButtons();
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   } catch (err) { console.warn('Could not restore paint mask:', err); }
 }
 

@@ -15,7 +15,7 @@ import { readFileSync } from 'fs';
 import { unzlibSync } from 'fflate';
 import * as THREE from 'three';
 import { runExportPipeline } from './js/exportPipeline.js';
-import { buildFaceWeights } from './js/exclusion.js';
+import { buildFaceWeights } from './js/mask.js';
 import { QuantizedPointMap } from './js/meshIndex.js';
 
 const stlPath = process.argv[2];

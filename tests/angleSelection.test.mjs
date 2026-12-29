@@ -13,6 +13,7 @@ import {
   xyNormalAngle,
   xyNormalMatchesWedge,
   normalizeXYAngle,
+  stepXYAngle,
   normalizeXYWedge,
   xyWedgeArc,
   dialCanvasAngle,
@@ -186,6 +187,14 @@ test('manual angle normalization preserves fractional degrees', () => {
   assert.equal(normalizeAngle(12.5), 12.5);
   assert.equal(mirrorAngle(45.5), 45.5);
   assert.equal(normalizeXYAngle(12.5), 12.5);
+});
+
+test('XY stepping wraps at the full-circle boundaries', () => {
+  assert.equal(stepXYAngle(0, -1), 359);
+  assert.equal(stepXYAngle(360, -1), 359);
+  assert.equal(stepXYAngle(360, 1), 1);
+  assert.equal(stepXYAngle(359, 1), 360);
+  assert.equal(stepXYAngle(0.5, -1), 359.5);
 });
 
 test('XY pointer angles use mathematical coordinates with global X at zero', () => {
