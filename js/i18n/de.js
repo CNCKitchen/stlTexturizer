@@ -166,6 +166,7 @@ export default {
   "mask.toolColorTitle": "Farbe: waehle eine 3MF-Flachenfarbe und uebertrage alle Flachen mit ihr auf die Auswahl",
   "mask.colorRemove": "Gefaerbte Flachen entfernen",
   "mask.colorRemoveTitle": "Entfernt alle Flachen mit der gewaehlten Farbe aus der aktuellen Auswahl",
+  "mask.angleDialResetTitle": "Doppelklick setzt die Winkel auf die Standardwerte zurück",
   "ui.clearAll": "Alles löschen",
   "mask.initExcluded": "0 Flächen ausgewählt",
   "mask.faceExcluded": "{n} Fläche ausgewählt",

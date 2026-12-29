@@ -168,6 +168,7 @@ export default {
   "mask.toolAngleTitle": "Angle: select faces by their angle to horizontal",
   "mask.angleApply": "Apply",
   "mask.angleApplyTitle": "Add faces matching the current angle settings to the selection",
+  "mask.angleDialResetTitle": "Double-click to reset to the default angles",
   "mask.colorRemove": "Remove Colored Faces",
   "mask.colorRemoveTitle": "Remove every face carrying the selected colour from the current selection",
   "ui.selectAll": "Select All",
