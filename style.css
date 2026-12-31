@@ -6,6 +6,8 @@
 /* ── Reset & tokens ──────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+.hidden { display: none !important; }
+
 :root {
   --bg:           #111114;
   --surface:      #1a1a1f;
@@ -1920,20 +1922,20 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 /* ── Surface Exclusions panel ────────────────────────────────────────────── */
 
 /* Tool button row */
-.excl-tools {
+.mask-tools {
   display: flex;
   gap: 6px;
   margin-bottom: 10px;
 }
 
-.excl-mode-row {
+.mask-mode-row {
   margin-bottom: 10px;
 }
-.excl-mode-row .excl-seg {
+.mask-mode-row .mask-seg {
   width: 100%;
 }
 
-.excl-tool-btn {
+.mask-tool-btn {
   flex: 1;
   display: flex;
   align-items: center;
@@ -1950,18 +1952,18 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   white-space: nowrap;
 }
 
-.excl-tool-btn:hover {
+.mask-tool-btn:hover {
   border-color: var(--accent-hover);
   color: var(--text);
 }
 
-.excl-tool-btn.active {
+.mask-tool-btn.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
   border-color: var(--accent);
   color: var(--accent);
 }
 
-.excl-shift-hint {
+.mask-shift-hint {
   font-size: 10px;
   color: var(--text-muted);
   margin: -4px 0 8px;
@@ -1969,12 +1971,12 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 }
 
 /* Segmented button group (Single / Radius) */
-.excl-seg {
+.mask-seg {
   display: flex;
   flex: 1;
 }
 
-.excl-seg-btn {
+.mask-seg-btn {
   flex: 1;
   padding: 4px 8px;
   background: var(--surface2);
@@ -1985,55 +1987,78 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   transition: background 0.15s, color 0.15s;
 }
 
-.excl-seg-btn:first-child {
+.mask-seg-btn:first-child {
   border-radius: var(--radius) 0 0 var(--radius);
 }
 
-.excl-seg-btn:last-child {
+.mask-seg-btn:last-child {
   border-radius: 0 var(--radius) var(--radius) 0;
   border-left: none;
 }
 
-.excl-seg-btn.active {
+.mask-seg-btn.active {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface2));
   border-color: var(--accent);
   color: var(--accent);
 }
 
-/* Green active state for the Include Only mode button */
-#excl-mode-include.active {
-  background: color-mix(in srgb, #00cc66 18%, var(--surface2));
-  border-color: #00cc66;
-  color: #00cc66;
+/* Green active state for the Add mode button */
+#mask-mode-add.active {
+  background: color-mix(in srgb, #4ade80 18%, var(--surface2));
+  border-color: #4ade80;
+  color: #4ade80;
 }
 
-.excl-seg-btn:hover:not(.active) {
+/* Red active state for the Remove mode button */
+#mask-mode-remove.active {
+  background: color-mix(in srgb, #ff5f5f 18%, var(--surface2));
+  border-color: #ff5f5f;
+  color: #ff5f5f;
+}
+
+/* Shift key feedback - highlight the opposite mode */
+#mask-mode-add.shift-active {
+  background: color-mix(in srgb, #4ade80 18%, var(--surface2));
+  border-color: #4ade80;
+  color: #4ade80;
+}
+
+#mask-mode-remove.shift-active {
+  background: color-mix(in srgb, #ff5f5f 18%, var(--surface2));
+  border-color: #ff5f5f;
+  color: #ff5f5f;
+}
+
+.mask-seg-btn:hover:not(.active) {
   background: var(--border);
   color: var(--text);
 }
 
 /* Footer row: count + clear */
-.excl-footer {
+.mask-footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 10px;
+  margin-top: 30px;
+
+  .mask-btn {
+    margin-left: 10px;
+  }
 }
 
-.excl-footer .excl-shift-hint {
+.mask-footer .mask-shift-hint {
   margin: 0;
 }
 
-.excl-count {
+.mask-count {
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.excl-clear-btn {
-  padding: 4px 10px;
+.mask-btn {
+  padding: 4px 15px;
   background: var(--surface2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -2043,7 +2068,22 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.excl-clear-btn:hover {
+
+/* The colour apply button reuses .mask-btn's footprint, but adding
+   faces is not a destructive action: it gets the accent treatment instead of
+   the danger red. */
+#mask-color-add-btn:hover {
+  border-color: var(--accent-hover);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface2));
+}
+
+.mask-btn:hover {
+  border-color: var(--accent-hover);
+  color: var(--text);
+  background: var(--border);
+}
+
+#mask-clear-btn:hover {
   border-color: var(--danger);
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 10%, var(--surface2));
@@ -2051,6 +2091,226 @@ input[type="number"].val:focus { outline: none; border-color: var(--accent); }
 
 /* Hide utility (used by JS to show/hide exclusion sub-rows) */
 .form-row.hidden { display: none; }
+
+/* 3MF face-colour selection (By Surface) */
+.mask-color-row { align-items: center; flex-wrap: wrap; }
+
+/* A small custom dropdown: the button shows the selected colour plus its face
+   count, and the menu lists one "[colour box] N faces" row per palette entry. */
+.mask-color-picker {
+  position: relative;
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.mask-color-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.mask-color-toggle:hover { border-color: var(--accent); }
+
+.mask-color-swatch,
+.mask-color-item-swatch {
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  background: transparent;
+}
+
+.mask-color-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.mask-color-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  width: max-content;
+  min-width: 200px;
+  max-width: 90vw;
+  z-index: 30;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* The menu is not a .form-row, so the generic hide utility does not reach it. */
+.mask-color-menu.hidden { display: none; }
+
+.mask-color-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.mask-color-item:hover { background: var(--surface2); }
+
+/* Angle wedge control */
+#mask-angle-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.angle-row {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.angle-column {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.angle-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: auto;
+  width: 100%;
+}
+
+#angle-z-canvas, #angle-xy-canvas {
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.angle-values {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+  width: 100%;
+}
+
+.angle-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 68px;
+  min-width: 0;
+}
+
+.angle-step-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 14px;
+}
+
+.angle-step-btn {
+  width: 14px;
+  height: 10px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface2);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 10px;
+  cursor: pointer;
+}
+
+.angle-step-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+/* Wrapping colour layout for small color counts (<10 colors). Items are sized
+   to their swatch and count text, then wrap onto new rows as needed. */
+.mask-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  flex: 1 1 100%;
+  width: 100%;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 3px;
+}
+
+.mask-color-grid-item {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: max-content;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  border: 2px solid var(--border);
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.1s;
+  position: relative;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.mask-color-grid-item:hover {
+  border-color: var(--accent);
+  transform: scale(1.05);
+}
+
+.mask-color-grid-item.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.mask-color-grid-item-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.mask-color-grid-item-count {
+  font-size: 11px;
+  color: var(--text);
+  text-align: left;
+  font-weight: 500;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 
 #harvest-tol-row.disabled,
 #smooth-bottom-row.disabled {

@@ -25,9 +25,9 @@ let axesGroup = null;
 let dimensionGroup = null;
 let wireframeLines = null;   // LineSegments overlay, or null when hidden
 let wireframeVisible = false;
-let exclusionMesh = null;    // flat orange overlay for user-excluded faces
+let maskMesh = null;    // flat orange overlay for user-excluded faces
 let hoverMesh = null;        // semi-transparent yellow bucket-fill preview
-let _exclMaterial = null;
+let _maskMaterial = null;
 let _hoverMaterial = null;
 let _needsRender = true;
 let _diagEdges = null;       // LineSegments2 for open/non-manifold edges
@@ -1085,15 +1085,15 @@ export function setViewerTheme(isLight) {
  *
  * @param {THREE.BufferGeometry|null} overlayGeo
  */
-export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0) {
-  if (exclusionMesh) {
-    scene.remove(exclusionMesh);
-    exclusionMesh.geometry.dispose();
-    exclusionMesh = null;
+export function setMaskOverlay(overlayGeo, color = 0xff6600, opacity = 1.0) {
+  if (maskMesh) {
+    scene.remove(maskMesh);
+    maskMesh.geometry.dispose();
+    maskMesh = null;
   }
   if (!overlayGeo || overlayGeo.attributes.position.count === 0) { requestRender(); return; }
-  if (!_exclMaterial) {
-    _exclMaterial = _clip(new THREE.MeshLambertMaterial({
+  if (!_maskMaterial) {
+    _maskMaterial = _clip(new THREE.MeshLambertMaterial({
       color,
       side: THREE.DoubleSide,
       transparent: opacity < 1.0,
@@ -1103,13 +1103,60 @@ export function setExclusionOverlay(overlayGeo, color = 0xff6600, opacity = 1.0)
       polygonOffsetUnits: -1,
     }));
   } else {
-    _exclMaterial.color.set(color);
-    _exclMaterial.opacity = opacity;
-    _exclMaterial.transparent = opacity < 1.0;
+    _maskMaterial.color.set(color);
+    _maskMaterial.opacity = opacity;
+    _maskMaterial.transparent = opacity < 1.0;
   }
-  exclusionMesh = new THREE.Mesh(overlayGeo, _exclMaterial);
-  exclusionMesh.renderOrder = 1;
-  scene.add(exclusionMesh);
+  maskMesh = new THREE.Mesh(overlayGeo, _maskMaterial);
+  maskMesh.renderOrder = 1;
+  scene.add(maskMesh);
+  requestRender();
+}
+
+// --- 3MF face-colour preview --------------------------------------------------
+const _faceColorOverlays = new Map();     // key -> mesh currently in the scene
+const _faceColorMaterials = new Map();    // key -> material, reused across updates
+
+/**
+ * Replace (or clear) one of the overlays that tint the model with the colours
+ * stored in a 3MF file's material palette.
+ * key names the overlay ('tint', 'highlight', ...), so several can coexist.
+ * overlayGeo must be a non-indexed BufferGeometry carrying 'position' and
+ * 'color' attributes (0-1 floats per channel), or null to clear.
+ */
+export function setFaceColorOverlay(key, overlayGeo, opacity = 0.35) {
+  const had = _faceColorOverlays.has(key);
+  if (had) {
+    const old = _faceColorOverlays.get(key);
+    scene.remove(old);
+    old.geometry.dispose();
+    _faceColorOverlays.delete(key);
+  }
+  if (!overlayGeo || overlayGeo.attributes.position.count === 0) {
+    if (had) requestRender();
+    return;
+  }
+  let mat = _faceColorMaterials.get(key);
+  if (!mat) {
+    mat = _clip(new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    }));
+    _faceColorMaterials.set(key, mat);
+  } else {
+    mat.opacity = opacity;
+    mat.transparent = opacity < 1.0;
+  }
+  const mesh = new THREE.Mesh(overlayGeo, mat);
+  // The highlight must land *after* the tint (renderOrder 1), otherwise the
+  // tint is blended over it and the emphasis is invisible.
+  mesh.renderOrder = key === 'highlight' ? 4 : 1;
+  scene.add(mesh);
+  // Record it, otherwise a later call can never find and remove it.
+  _faceColorOverlays.set(key, mesh);
   requestRender();
 }
 

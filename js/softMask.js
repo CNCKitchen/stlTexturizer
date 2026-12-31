@@ -69,7 +69,7 @@ export function cornersToValues(corners, vertId, vertCount) {
  * @param {boolean}      include   include-only (selection) mode
  * @returns {Float32Array} one value per corner
  */
-export function buildSoftExclusion(vertId, values, hardFaces, include) {
+export function buildSoftMask(vertId, values, hardFaces, include) {
   const out = new Float32Array(vertId.length);
   const triCount = vertId.length / 3;
   for (let t = 0; t < triCount; t++) {

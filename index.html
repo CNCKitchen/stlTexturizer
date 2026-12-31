@@ -484,105 +484,229 @@
       <section class="panel-section">
         <h2 data-i18n="sections.masking">Masking</h2>
 
-        <!-- By Angle -->
-        <h3 class="panel-subsection-heading" data-i18n="sections.maskAngles" data-i18n-title="tooltips.maskAngles" title="0° = no masking. Surfaces within this angle of horizontal will not be textured.">By Angle ⓘ</h3>
-        <div class="form-row slider-row">
-          <label for="bottom-angle-limit" data-i18n="labels.bottomFaces" data-i18n-title="tooltips.bottomFaces" title="Suppress texture on downward-facing surfaces within this angle of horizontal">Bottom faces</label>
-          <input type="range" id="bottom-angle-limit" min="0" max="90" step="1" value="5" />
-          <input type="number" class="val" id="bottom-angle-limit-val" value="5" min="0" max="90" step="1" />
-        </div>
-        <div class="form-row slider-row">
-          <label for="top-angle-limit" data-i18n="labels.topFaces" data-i18n-title="tooltips.topFaces" title="Suppress texture on upward-facing surfaces within this angle of horizontal">Top faces</label>
-          <input type="range" id="top-angle-limit" min="0" max="90" step="1" value="0" />
-          <input type="number" class="val" id="top-angle-limit-val" value="0" min="0" max="90" step="1" />
-        </div>
-
-        <!-- By Surface -->
-        <h3 class="panel-subsection-heading" id="excl-section-heading" data-i18n="sections.surfaceMasking" data-i18n-title="tooltips.surfaceMasking" title="Mask surfaces to control which areas receive displacement.">By Surface ⓘ</h3>
-        <p id="excl-hint" class="excl-hint" style="display:none"></p>
-
-        <!-- Mode toggle: Exclude / Include Only -->
-        <div class="excl-mode-row">
-          <div class="excl-seg">
-            <button id="excl-mode-exclude" class="excl-seg-btn" aria-pressed="false"
-              data-i18n="excl.modeExclude" data-i18n-title="excl.modeExcludeTitle"
-              title="Exclude mode: painted surfaces will not receive texture displacement">Exclude</button>
-            <button id="excl-mode-include" class="excl-seg-btn" aria-pressed="false"
-              data-i18n="excl.modeIncludeOnly" data-i18n-title="excl.modeIncludeOnlyTitle"
-              title="Include Only mode: only painted surfaces will receive texture displacement">Include Only</button>
+        <!-- Mode toggle: Add / Remove -->
+        <div class="mask-mode-row">
+          <div class="mask-seg">
+            <button id="mask-mode-add" class="mask-seg-btn active" aria-pressed="true"
+              data-i18n="mask.modeAdd" data-i18n-title="mask.modeAddTitle"
+              title="Add mode: painted surfaces will receive texture displacement">Add</button>
+            <button id="mask-mode-remove" class="mask-seg-btn" aria-pressed="false"
+              data-i18n="mask.modeRemove" data-i18n-title="mask.modeRemoveTitle"
+              title="Remove mode: painted surfaces will not receive texture displacement">Remove</button>
           </div>
+          <span id="mask-shift-hint" class="mask-shift-hint" data-i18n="mask.shiftHint">Hold Shift to switch</span>
         </div>
 
         <!-- Tool buttons -->
-        <div class="excl-tools">
-          <button id="excl-brush-btn" class="excl-tool-btn" aria-pressed="false"
-            data-i18n-title="excl.toolBrushTitle"
+        <div class="mask-tools">
+          <button id="mask-brush-btn" class="mask-tool-btn" aria-pressed="false"
+            data-i18n-title="mask.toolBrushTitle"
             title="Brush: paint triangles to exclude">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h2c1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/>
               <path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h2c1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1z"/>
             </svg>
-            <span data-i18n="excl.toolBrush">Brush</span>
+            <span data-i18n="mask.toolBrush">Brush</span>
           </button>
-          <button id="excl-bucket-btn" class="excl-tool-btn" aria-pressed="false"
-            data-i18n-title="excl.toolFillTitle"
+          <button id="mask-bucket-btn" class="mask-tool-btn" aria-pressed="false"
+            data-i18n-title="mask.toolFillTitle"
             title="Bucket fill: flood-fill surface up to a threshold angle">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M19 11V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9"/>
               <path d="M13 17h8m-4-4 4 4-4 4"/>
             </svg>
-            <span data-i18n="excl.toolFill">Fill</span>
+            <span data-i18n="mask.toolFill">Fill</span>
+          </button>
+          <button id="mask-angle-btn" class="mask-tool-btn" aria-pressed="false"
+            data-i18n-title="mask.toolAngleTitle"
+            title="Angle: select faces by their angle to horizontal">
+            <svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px" viewBox="0 0 122.88 103.56" style="enable-background:new 0 0 122.88 103.56" xml:space="preserve" width="13" height="13">
+              <g><path d="M59.49,1.72c1.03-1.69,3.24-2.23,4.94-1.2c1.69,1.03,2.23,3.24,1.2,4.94L34.75,55.92c6.65,4.72,12.18,10.9,16.11,18.07 c3.69,6.72,5.99,14.31,6.51,22.37h61.91c1.99,0,3.6,1.61,3.6,3.6c0,1.99-1.61,3.6-3.6,3.6H3.59v-0.01c-0.64,0-1.29-0.17-1.87-0.53 c-1.69-1.03-2.23-3.24-1.2-4.94L59.49,1.72L59.49,1.72z M31,62.05L10.01,96.36h40.14c-0.51-6.82-2.47-13.23-5.59-18.91 C41.22,71.36,36.57,66.1,31,62.05L31,62.05z"/></g>
+            </svg>
+            <span data-i18n="mask.toolAngle">Angle</span>
+          </button>
+          <button id="mask-color-btn" class="mask-tool-btn" aria-pressed="false"
+            data-i18n-title="mask.toolColorTitle"
+            title="Colour: pick a 3MF face colour and apply every face carrying it to the selection">
+            <svg xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://www.w3.org/2000/svg" xmlns:cc="http://creativecommons.org/ns#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:svg="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" xmlns:ns1="http://sozi.baierouge.fr" xmlns:xlink="http://www.w3.org/1999/xlink" id="svg2" width="13" height="13" viewBox="0 0 720 720" version="1.0" inkscape:version="0.91 r13725">
+              <g id="layer1" transform="translate(0,360)">
+                <path id="path3153" style="fill:#ff0000" d="m317.87 40 42.13 320 42.13-320z" transform="translate(-3.4516e-7 -360)"/>
+                <path id="path3168" style="fill:#ff4000" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.96593 .25882 -.25882 .96593 105.44 -440.91)"/>
+                <path id="path3170" style="fill:#ff8000" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.86603 0.5 -0.5 .86603 228.23 -491.77)"/>
+                <path id="path3172" style="fill:#ffc000" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.70711 .70711 -.70711 .70711 360 -509.12)"/>
+                <path id="path3174" style="fill:#ffff00" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.5 .86603 -.86603 .5 491.77 -491.77)"/>
+                <path id="path3187" style="fill:#c0ff00" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.25882 .96593 -.96593 .25882 614.56 -440.91)"/>
+                <path id="path3189" style="fill:#80ff00" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(0 1 -1 0 720 -360)"/>
+                <path id="path3191" style="fill:#40ff00" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.25882 .96593 -.96593 -.25882 800.91 -254.56)"/>
+                <path id="path3193" style="fill:#00ff00" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-0.5 .86603 -.86603 -0.5 851.77 -131.77)"/>
+                <path id="path3195" style="fill:#00ff40" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.70711 .70711 -.70711 -.70711 869.12 .000075778)"/>
+                <path id="path3197" style="fill:#00ff80" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.86603 .5 -.5 -.86603 851.77 131.77)"/>
+                <path id="path3199" style="fill:#00ffc0" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.96593 .25882 -.25882 -.96593 800.91 254.56)"/>
+                <path id="path3201" style="fill:#00ffff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-1 0 0 -1 720 360)"/>
+                <path id="path3203" style="fill:#00c0ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.96593 -.25882 .25882 -.96593 614.56 440.91)"/>
+                <path id="path3205" style="fill:#0080ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.86603 -0.5 0.5 -.86603 491.77 491.77)"/>
+                <path id="path3207" style="fill:#0040ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.70711 -.70711 .70711 -.70711 360 509.12)"/>
+                <path id="path3209" style="fill:#0000ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.5 -.86603 .86603 -.5 228.23 491.77)"/>
+                <path id="path3211" style="fill:#4000ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(-.25882 -.96593 .96593 -.25882 105.44 440.91)"/>
+                <path id="path3213" style="fill:#8000ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(0 -1 1 0 -.000036195 360)"/>
+                <path id="path3215" style="fill:#c000ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.25882 -.96593 .96593 .25882 -80.908 254.56)"/>
+                <path id="path3217" style="fill:#ff00ff" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(0.5 -.86603 .86603 0.5 -131.77 131.77)"/>
+                <path id="path3219" style="fill:#ff00c0" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.70711 -.70711 .70711 .70711 -149.12 .0000061868)"/>
+                <path id="path3221" style="fill:#ff0080" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.86603 -.5 .5 .86603 -131.77 -131.77)"/>
+                <path id="path3223" style="fill:#ff0040" d="m317.87 40 42.13 320 42.13-320z" transform="matrix(.96593 -.25882 .25882 .96593 -80.908 -254.56)"/>
+              </g>
+              <metadata>
+                <rdf:RDF>
+                  <cc:Work>
+                    <dc:format>image/svg+xml</dc:format>
+                    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+                    <cc:license rdf:resource="http://creativecommons.org/licenses/publicdomain/"/>
+                    <dc:publisher>
+                      <cc:Agent rdf:about="http://openclipart.org/">
+                        <dc:title>Openclipart</dc:title>
+                      </cc:Agent>
+                    </dc:publisher>
+                </rdf:RDF>
+              </metadata>
+            </svg>
+            <span data-i18n="mask.toolColor">Colour</span>
+          </button>
+        </div>
+
+        <!-- Angle wedge control (shown only when Angle tool is active) -->
+        <div id="mask-angle-row" class="form-row hidden">
+          <div class="angle-row">
+            <div class="angle-column">
+              <canvas id="angle-z-canvas" width="90" height="126" data-i18n-title="mask.angleDialResetTitle" title="Double-click to reset to the default angles"></canvas>
+              <div class="angle-controls">
+                <div class="angle-values">
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-z-inner-val" value="45" min="0" max="360" step="any"
+                      title="Inner angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-z-inner-inc"
+                        data-angle-input="angle-z-inner-val" data-angle-delta="1"
+                        aria-label="Increase Z inner angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-z-inner-dec"
+                        data-angle-input="angle-z-inner-val" data-angle-delta="-1"
+                        aria-label="Decrease Z inner angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-z-outer-val" value="135" min="0" max="360" step="any"
+                      title="Outer angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-z-outer-inc"
+                        data-angle-input="angle-z-outer-val" data-angle-delta="1"
+                        aria-label="Increase Z outer angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-z-outer-dec"
+                        data-angle-input="angle-z-outer-val" data-angle-delta="-1"
+                        aria-label="Decrease Z outer angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="angle-column">
+              <canvas id="angle-xy-canvas" width="126" height="126" data-i18n-title="mask.angleDialResetTitle" title="Double-click to reset to the default angles"></canvas>
+              <div class="angle-controls">
+                <div class="angle-values">
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-xy-inner-val" value="0" min="0" max="360" step="any"
+                      title="Inner angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-xy-inner-inc"
+                        data-angle-input="angle-xy-inner-val" data-angle-delta="1"
+                        aria-label="Increase XY inner angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-xy-inner-dec"
+                        data-angle-input="angle-xy-inner-val" data-angle-delta="-1"
+                        aria-label="Decrease XY inner angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                  <div class="angle-input">
+                    <input type="number" class="val" id="angle-xy-outer-val" value="360" min="0" max="360" step="any"
+                      title="Outer angle in degrees; manual entry does not snap">
+                    <div class="angle-step-buttons">
+                      <button type="button" class="angle-step-btn" id="angle-xy-outer-inc"
+                        data-angle-input="angle-xy-outer-val" data-angle-delta="1"
+                        aria-label="Increase XY outer angle" title="Increase">+</button>
+                      <button type="button" class="angle-step-btn" id="angle-xy-outer-dec"
+                        data-angle-input="angle-xy-outer-val" data-angle-delta="-1"
+                        aria-label="Decrease XY outer angle" title="Decrease">−</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <button id="mask-angle-apply-btn" class="mask-btn"
+                data-i18n="mask.angleApply" data-i18n-title="mask.angleApplyTitle"
+                title="Apply the current angle settings to the selection">
+              Apply
           </button>
         </div>
 
         <!-- Brush type switcher (shown only when Brush is active) -->
-        <div id="excl-brush-type-row" class="form-row hidden">
-          <span id="excl-brush-type-label" class="form-row-label" data-i18n="labels.type">Type</span>
-          <div class="excl-seg" role="group" aria-labelledby="excl-brush-type-label">
-            <button id="excl-brush-single" class="excl-seg-btn" data-i18n="brushType.single">Single</button>
-            <button id="excl-brush-radius-btn" class="excl-seg-btn active" data-i18n="brushType.circle">Circle</button>
+        <div id="mask-brush-type-row" class="form-row hidden">
+          <span id="mask-brush-type-label" class="form-row-label" data-i18n="labels.type">Type</span>
+          <div class="mask-seg" role="group" aria-labelledby="mask-brush-type-label">
+            <button id="mask-brush-single" class="mask-seg-btn" data-i18n="brushType.single">Single</button>
+            <button id="mask-brush-radius-btn" class="mask-seg-btn active" data-i18n="brushType.circle">Circle</button>
           </div>
         </div>
 
         <!-- Circle brush mode (shown when Brush + Circle) -->
-        <div id="excl-brush-mode-row" class="form-row hidden">
-          <span id="excl-brush-mode-label" class="form-row-label" data-i18n="brushMode.label">Mode</span>
-          <div class="excl-seg" role="group" aria-labelledby="excl-brush-mode-label">
-            <button id="excl-brush-standard" class="excl-seg-btn"
+        <div id="mask-brush-mode-row" class="form-row hidden">
+          <span id="mask-brush-mode-label" class="form-row-label" data-i18n="brushMode.label">Mode</span>
+          <div class="mask-seg" role="group" aria-labelledby="mask-brush-mode-label">
+            <button id="mask-brush-standard" class="mask-seg-btn"
               data-i18n="brushMode.standard" data-i18n-title="brushMode.standardTitle"
               title="Marks every whole triangle the brush touches. Quick for selecting flat faces of CAD models.">Standard</button>
-            <button id="excl-brush-precision" class="excl-seg-btn active"
+            <button id="mask-brush-precision" class="mask-seg-btn active"
               data-i18n="brushMode.precision" data-i18n-title="brushMode.precisionTitle"
               title="Splits the triangles under the brush so the mask follows the brush outline exactly, with an optional soft edge.">Precision</button>
           </div>
         </div>
 
         <!-- Radius slider (shown when Brush + Radius) -->
-        <div id="excl-radius-row" class="form-row slider-row hidden">
-          <label for="excl-brush-radius-slider" data-i18n="labels.size">Size</label>
-          <input type="range" id="excl-brush-radius-slider" min="0.2" max="100" step="0.2" value="10" />
-          <input type="number" class="val" id="excl-brush-radius-val" value="10" min="0.2" max="100" step="0.2" data-wheel-decimals="1" />
+        <div id="mask-radius-row" class="form-row slider-row hidden">
+          <label for="mask-brush-radius-slider" data-i18n="labels.size">Size</label>
+          <input type="range" id="mask-brush-radius-slider" min="0.2" max="100" step="0.2" value="10" />
+          <input type="number" class="val" id="mask-brush-radius-val" value="10" min="0.2" max="100" step="0.2" data-wheel-decimals="1" />
         </div>
 
         <!-- Hardness slider (shown when Brush + Circle + Precision) -->
-        <div id="excl-hardness-row" class="form-row slider-row hidden">
-          <label for="excl-brush-hardness-slider" data-i18n="labels.hardness" data-i18n-title="tooltips.hardness" title="Edge softness of the circle brush, in %. 100 = hard, face-exact mask. Lower values fade the mask out toward the brush rim for smooth borders. The brush refines the mesh under the stroke, so the fade is smooth on any triangle size. Shift erases softly too.">Hardness %</label>
-          <input type="range" id="excl-brush-hardness-slider" min="0" max="100" step="1" value="50" />
-          <input type="number" class="val" id="excl-brush-hardness-val" value="50" min="0" max="100" step="1" />
+        <div id="mask-hardness-row" class="form-row slider-row hidden">
+          <label for="mask-brush-hardness-slider" data-i18n="labels.hardness" data-i18n-title="tooltips.hardness" title="Edge softness of the circle brush, in %. 100 = hard, face-exact mask. Lower values fade the mask out toward the brush rim for smooth borders. The brush refines the mesh under the stroke, so the fade is smooth on any triangle size. Shift erases softly too.">Hardness %</label>
+          <input type="range" id="mask-brush-hardness-slider" min="0" max="100" step="1" value="50" />
+          <input type="number" class="val" id="mask-brush-hardness-val" value="50" min="0" max="100" step="1" />
         </div>
 
         <!-- Bucket threshold (shown when Fill is active) -->
-        <div id="excl-threshold-row" class="form-row slider-row hidden">
-          <label for="excl-threshold-slider" data-i18n="labels.maxAngle" data-i18n-title="tooltips.maxAngle" title="Maximum dihedral angle between adjacent triangles for the fill to cross">Max angle</label>
-          <input type="range" id="excl-threshold-slider" min="0" max="180" step="1" value="20" />
-          <input type="number" class="val" id="excl-threshold-val" value="20" min="0" max="180" step="1" />
+        <div id="mask-threshold-row" class="form-row slider-row hidden">
+          <label for="mask-threshold-slider" data-i18n="labels.maxAngle" data-i18n-title="tooltips.maxAngle" title="Maximum dihedral angle between adjacent triangles for the fill to cross">Max angle</label>
+          <input type="range" id="mask-threshold-slider" min="0" max="180" step="1" value="20" />
+          <input type="number" class="val" id="mask-threshold-val" value="20" min="0" max="180" step="1" />
         </div>
 
-        <!-- Footer: count + clear -->
-        <div class="excl-footer">
-          <span id="excl-count" class="excl-count">0 faces masked</span>
-          <span id="excl-shift-hint" class="excl-shift-hint" data-i18n="excl.shiftHint">Hold Shift to erase</span>
-          <button id="excl-clear-btn" class="excl-clear-btn" data-i18n="ui.clearAll">Clear All</button>
+        <!-- 3MF face colours (shown only when the loaded model has usable colours) -->
+        <div id="mask-color-row" class="form-row mask-color-row hidden">
+          <div id="mask-color-picker" class="mask-color-picker">
+            <button id="mask-color-toggle" class="mask-color-toggle" type="button">
+              <span id="mask-color-swatch" class="mask-color-swatch"></span>
+              <span id="mask-color-value" class="mask-color-value"></span>
+            </button>
+            <div id="mask-color-menu" class="mask-color-menu hidden"></div>
+          </div>
+          <!-- Grid layout for small color counts (shown when <10 colors) -->
+          <div id="mask-color-grid" class="mask-color-grid hidden"></div>
+        </div>
+
+        <!-- Footer: count + select all + clear -->
+        <div class="mask-footer">
+          <span id="mask-count" class="mask-count">0 faces masked</span>
+          <button id="mask-add-all-btn" class="mask-btn" data-i18n="ui.selectAll">Select All</button>
+          <button id="mask-clear-btn" class="mask-btn" data-i18n="ui.clearAll">Clear All</button>
         </div>
 
         <!-- Boundary Falloff (applies to both angle and surface masking) -->
@@ -596,10 +720,10 @@
         <!-- Falloff transition curve -->
         <div class="form-row">
           <span id="falloff-curve-label" class="form-row-label" data-i18n="labels.falloffCurve" data-i18n-title="tooltips.falloffCurve" title="Shape of the fade from zero to full texture height across the Smooth Mask distance.">Transition</span>
-          <div class="excl-seg" role="group" aria-labelledby="falloff-curve-label">
-            <button id="falloff-curve-linear" class="excl-seg-btn" aria-pressed="false" data-i18n="falloffCurve.linear" data-i18n-title="falloffCurve.linearTitle" title="Constant slope from the mask edge to full texture height.">Linear</button>
-            <button id="falloff-curve-scurve" class="excl-seg-btn" aria-pressed="false" data-i18n="falloffCurve.scurve" data-i18n-title="falloffCurve.scurveTitle" title="Eases in and out - no visible crease at either end of the transition.">S-Curve</button>
-            <button id="falloff-curve-ease" class="excl-seg-btn active" aria-pressed="true" data-i18n="falloffCurve.ease" data-i18n-title="falloffCurve.easeTitle" title="Starts very gently at the mask edge, then rises more steeply to full height.">Ease-In</button>
+          <div class="mask-seg" role="group" aria-labelledby="falloff-curve-label">
+            <button id="falloff-curve-linear" class="mask-seg-btn" aria-pressed="false" data-i18n="falloffCurve.linear" data-i18n-title="falloffCurve.linearTitle" title="Constant slope from the mask edge to full texture height.">Linear</button>
+            <button id="falloff-curve-scurve" class="mask-seg-btn" aria-pressed="false" data-i18n="falloffCurve.scurve" data-i18n-title="falloffCurve.scurveTitle" title="Eases in and out - no visible crease at either end of the transition.">S-Curve</button>
+            <button id="falloff-curve-ease" class="mask-seg-btn active" aria-pressed="true" data-i18n="falloffCurve.ease" data-i18n-title="falloffCurve.easeTitle" title="Starts very gently at the mask edge, then rises more steeply to full height.">Ease-In</button>
           </div>
         </div>
 

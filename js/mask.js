@@ -4,14 +4,14 @@
  */
 
 /**
- * exclusion.js — per-face exclusion masking
+ * mask.js — per-face exclusion masking
  *
  * Provides three capabilities:
  *  1. buildAdjacency   – builds an inter-triangle adjacency list with dihedral
  *                        angles and precomputes per-triangle centroids.
  *  2. bucketFill       – BFS flood fill that respects a max dihedral-angle
  *                        threshold (stops at "sharp" edges).
- *  3. buildExclusionOverlayGeo – compact geometry for the orange preview overlay.
+ *  3. buildMaskOverlayGeo – compact geometry for the orange preview overlay.
  *  4. buildFaceWeights – per-vertex exclusion weights for the subdivision pass.
  */
 
@@ -200,7 +200,7 @@ export function bucketFill(seedTriIdx, adjacency, thresholdDeg) {
  * @param {boolean}              [invert=false]  when true, include faces NOT in faceSet
  * @returns {THREE.BufferGeometry}
  */
-export function buildExclusionOverlayGeo(geometry, faceSet, invert = false) {
+export function buildMaskOverlayGeo(geometry, faceSet, invert = false) {
   const srcPos   = geometry.attributes.position.array;
   const srcNrm   = geometry.attributes.normal ? geometry.attributes.normal.array : null;
   const total    = srcPos.length / 9; // total triangle count

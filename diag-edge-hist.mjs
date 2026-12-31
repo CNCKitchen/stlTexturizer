@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { subdivide } from './js/subdivision.js';
 import { regularizeMesh } from './js/regularize.js';
 import { applyDisplacement } from './js/displacement.js';
-import { buildFaceWeights } from './js/exclusion.js';
+import { buildFaceWeights } from './js/mask.js';
 import { QuantizedPointMap } from './js/meshIndex.js';
 import { unzlibSync } from 'fflate';
 

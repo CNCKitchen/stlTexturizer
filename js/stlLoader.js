@@ -6,6 +6,7 @@
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { readBoundedZip } from './boundedZip.js';
+import { NO_COLOR, parseColorString, reindexAfterCleanup, compactPalette } from './faceColors.js';
 import * as THREE from 'three';
 
 const MAX_FILE_SIZE = 500 * 1024 * 1024; // 500 MB
@@ -85,6 +86,12 @@ function validateAndCleanGeometry(geometry) {
   const src  = pos.array;           // Float32Array, 9 floats per triangle
   const triCount = src.length / 9;
 
+  // 3MF colour indices are one entry per triangle. They travel in userData
+  // (not as an attribute) and have to be compacted with the very same
+  // keep-set, or every colour would land on the wrong triangle.
+  const faceColors = geometry.userData ? geometry.userData.faceColors : null;
+  const keep = faceColors ? new Uint8Array(triCount).fill(1) : null;
+
   let writeIdx = 0;
   let nanCount = 0;
   let degenerateCount = 0;
@@ -99,6 +106,7 @@ function validateAndCleanGeometry(geometry) {
         !isFinite(bx) || !isFinite(by) || !isFinite(bz) ||
         !isFinite(cx) || !isFinite(cy) || !isFinite(cz)) {
       nanCount++;
+      if (keep) keep[t] = 0;
       continue;
     }
 
@@ -108,6 +116,7 @@ function validateAndCleanGeometry(geometry) {
     const area2 = (uy*vz-uz*vy)**2 + (uz*vx-ux*vz)**2 + (ux*vy-uy*vx)**2;
     if (area2 < 1e-24) {
       degenerateCount++;
+      if (keep) keep[t] = 0;
       continue;
     }
 
@@ -123,6 +132,9 @@ function validateAndCleanGeometry(geometry) {
   if (removed > 0) {
     geometry.setAttribute('position', new THREE.BufferAttribute(src.slice(0, writeIdx), 3));
     geometry.deleteAttribute('normal'); // stale — recomputed below
+  }
+  if (removed > 0 && faceColors) {
+    faceColors.perFace = reindexAfterCleanup(faceColors.perFace, keep) || faceColors.perFace;
   }
 
   if (writeIdx === 0) {
@@ -271,7 +283,14 @@ export async function load3MFFile(file) {
   const geometry = parse3MF(entries);
   const { nanCount, degenerateCount, originOffset } = setupGeometry(geometry);
   const bounds = computeBounds(geometry);
-  return { geometry, bounds, nanCount, degenerateCount, originOffset };
+  return {
+    geometry,
+    bounds,
+    nanCount,
+    degenerateCount,
+    originOffset,
+    faceColors: geometry.userData.faceColors || null,
+  };
 }
 
 const MAX_3MF_TRIANGLES = 10_000_000;
@@ -302,6 +321,7 @@ function parse3MF(files) {
   // Namespace-aware element queries
   const NS_CORE = 'http://schemas.microsoft.com/3dmanufacturing/core/2015/02';
   const NS_PROD = 'http://schemas.microsoft.com/3dmanufacturing/production/2015/06';
+  const NS_MAT  = 'http://schemas.microsoft.com/3dmanufacturing/material/2015/02';
 
   // 3MF Core Spec unit values → millimeters. Used to normalise incoming models
   // to this project's internal mm convention. Note: in multi-file production
@@ -318,9 +338,101 @@ function parse3MF(files) {
   };
 
   // Parse all model files and collect objects by (filePath, id)
-  // objectMap: [path, id] as a JSON key → { vertices: Float32Array, triangles: Uint32Array }
+  // objectMap: [path, id] as a JSON key → { vertices, triangles, colors }
   const objectMap = new Map();
   const componentsByObject = new Map();
+
+  // 3MF colour: <basematerials> holds a per-object palette and every
+  // <triangle> points into it with its p1 attribute. Identical colours from
+  // different objects collapse into one entry, so the selection UI offers one
+  // row per colour instead of one per object.
+  const colorPalette = [];           // [r, g, b] (0..255) per palette entry
+  const colorIndexByKey = new Map(); // "r,g,b" → palette index
+
+  function colorIndex(r, g, b) {
+    const key = r + ',' + g + ',' + b;
+    let idx = colorIndexByKey.get(key);
+    if (idx === undefined) {
+      idx = colorPalette.length;
+      colorIndexByKey.set(key, idx);
+      colorPalette.push([r, g, b]);
+    }
+    return idx;
+  }
+
+  /**
+   * Per-triangle palette index for one 3MF object, or null when it carries no
+   * usable colours — the common case, since most slicers export an uncoloured
+   * mesh. Out-of-range and unparsable material ids stay NO_COLOR rather than
+   * throwing: a malformed colour tag must not cost the user their model.
+   */
+  function readObjectColors(obj, triEls, doc) {
+    // (a) Classic palette: a per-object <basematerials> with <base> colours,
+    //     indexed by each triangle's p1.
+    const bm = obj.getElementsByTagNameNS(NS_CORE, 'basematerials')[0];
+    if (bm) {
+      const baseEls = bm.getElementsByTagNameNS(NS_CORE, 'base');
+      if (baseEls.length) {
+        const byMaterial = new Int32Array(baseEls.length).fill(NO_COLOR);
+        for (let i = 0; i < baseEls.length; i++) {
+          const rgb = parseColorString(
+            baseEls[i].getAttribute('displaycolor') || baseEls[i].getAttribute('color'));
+          if (rgb) byMaterial[i] = colorIndex(rgb[0], rgb[1], rgb[2]);
+        }
+        const colors = fillFromP1(triEls, byMaterial, true);
+        if (colors) return colors;
+      }
+    }
+
+    // (b) Material extension (PrusaSlicer, Bambu): the colours live in a
+    //     shared <m:colorgroup> resource. The object points at it with pid
+    //     and its triangles index into the group with p1 (default 0).
+    const pid = obj.getAttribute('pid');
+    if (pid === null) return null;
+    const groups = doc.getElementsByTagNameNS(NS_MAT, 'colorgroup');
+    let group = null;
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i].getAttribute('id') === pid) { group = groups[i]; break; }
+    }
+    if (!group) return null;
+    const colorEls = group.getElementsByTagNameNS(NS_MAT, 'color');
+    if (!colorEls.length) return null;
+    const byMaterial = new Int32Array(colorEls.length).fill(NO_COLOR);
+    for (let i = 0; i < colorEls.length; i++) {
+      const rgb = parseColorString(
+        colorEls[i].getAttribute('color') || colorEls[i].getAttribute('displaycolor'));
+      if (rgb) byMaterial[i] = colorIndex(rgb[0], rgb[1], rgb[2]);
+    }
+    return fillFromP1(triEls, byMaterial, false);
+  }
+
+  /**
+   * Palette index per triangle from the p1 attribute, or null when nothing
+   * usable was found. Triangles without p1 count as colour 0 only for the
+   * shared material groups (spec default); a basematerials palette leaves them
+   * uncoloured.
+   */
+  function fillFromP1(triEls, byMaterial, explicitOnly) {
+    const colors = new Int32Array(triEls.length).fill(NO_COLOR);
+    let any = false;
+    for (let t = 0; t < triEls.length; t++) {
+      const raw = triEls[t].getAttribute('p1');
+      let m;
+      if (raw === null) {
+        if (explicitOnly) continue;
+        m = 0;
+      } else {
+        m = Number(raw);
+        if (!Number.isInteger(m)) continue;
+      }
+      if (m < 0 || m >= byMaterial.length) continue;
+      const c = byMaterial[m];
+      if (c === NO_COLOR) continue;
+      colors[t] = c;
+      any = true;
+    }
+    return any ? colors : null;
+  }
 
   function objectKey(path, id) {
     // Normalise path for lookup (strip leading slash, use forward slashes)
@@ -369,7 +481,7 @@ function parse3MF(files) {
         }
       }
 
-      objectMap.set(key, { vertices, triangles });
+      objectMap.set(key, { vertices, triangles, colors: readObjectColors(obj, triEls, doc) });
     }
   }
 
@@ -490,13 +602,15 @@ function parse3MF(files) {
 
   // Build non-indexed BufferGeometry from all instances
   const positions = new Float32Array(totalTris * 9);
+  const colorCount = colorPalette.length;
+  const faceColors = colorCount ? new Int32Array(totalTris).fill(NO_COLOR) : null;
   let writeOffset = 0;
   const tmpV = new THREE.Vector3();
 
   for (const inst of instances) {
     const mesh = objectMap.get(inst.meshKey);
     if (!mesh) continue;
-    const { vertices, triangles } = mesh;
+    const { vertices, triangles, colors } = mesh;
     for (let t = 0; t < triangles.length; t += 3) {
       for (let v = 0; v < 3; v++) {
         const vi = triangles[t + v];
@@ -506,11 +620,32 @@ function parse3MF(files) {
         positions[writeOffset++] = tmpV.y;
         positions[writeOffset++] = tmpV.z;
       }
+      // writeOffset now points 9 floats past this triangle. Its base-face
+      // index is therefore (writeOffset / 9) - 1.
+      if (faceColors && colors) faceColors[writeOffset / 9 - 1] = colors[t / 3];
     }
   }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  if (faceColors) {
+    // Deliberately not a BufferAttribute: it has one entry per face where
+    // position has three per corner, and only the selection UI reads it.
+    const palette = new Float32Array(colorCount * 3);
+    for (let i = 0; i < colorCount; i++) {
+      palette[i * 3]     = colorPalette[i][0];
+      palette[i * 3 + 1] = colorPalette[i][1];
+      palette[i * 3 + 2] = colorPalette[i][2];
+    }
+    // A slicer can ship palette entries that no triangle references; the
+    // selection dropdown would list them as dead options, so compact first.
+    const compact = compactPalette(faceColors, palette, colorCount);
+    geometry.userData.faceColors = {
+      perFace: compact.perFace,
+      palette: compact.palette,
+      colorCount: compact.colorCount,
+    };
+  }
   return geometry;
 }
 

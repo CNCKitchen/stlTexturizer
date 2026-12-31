@@ -20,7 +20,7 @@ import { readFileSync } from 'fs';
 import { unzlibSync } from 'fflate';
 import * as THREE from 'three';
 import { runExportPipeline } from './js/exportPipeline.js';
-import { buildFaceWeights } from './js/exclusion.js';
+import { buildFaceWeights } from './js/mask.js';
 
 const stlPath      = process.argv[2];
 const texPath      = process.argv[3];

@@ -133,7 +133,7 @@ js/
   subdivision.js      # Adaptive mesh subdivision
   decimation.js       # QEM mesh decimation
   meshIndex.js        # Shared vertex welding + integer-pair hash maps
-  exclusion.js        # Face exclusion / inclusion painting
+  mask.js        # Face exclusion / inclusion painting
   exporter.js         # Binary STL export
   i18n.js             # Translations (EN / DE)
 ```

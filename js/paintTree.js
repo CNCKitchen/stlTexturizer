@@ -41,7 +41,7 @@ export class PaintTree {
   /**
    * @param {object} base
    *   positions   Float32Array  base mesh, non-indexed (xyz per corner)
-   *   vertId      Uint32Array   welded vertex id per corner (exclusion.js buildAdjacency)
+   *   vertId      Uint32Array   welded vertex id per corner (mask.js buildAdjacency)
    *   vertCount   number        welded vertex count
    *   adjacency   Array<Array<{neighbor:number}>>  per base face
    *   faceNormals Float32Array  unit face normal per base face (xyz)
@@ -663,24 +663,20 @@ export class PaintTree {
   }
 
   /**
-   * Per base face: 1 when layer `slot` textures none of it (its root is an
-   * unsplit leaf that is hard-masked in the layer's mode — painted in Exclude
-   * mode, untouched in Include Only mode). Null when every face is textured.
+   * Per base face: 1 when layer `slot` textures none of it. The paint tree
+   * stores the SELECTION (painted = selected = textured), so an unsplit leaf
+   * is untextured when it is untouched (state 0 and zero soft coverage).
+   * Null when every face is textured.
    */
-  baseFaceUntextured(slot, includeOnly) {
+  baseFaceUntextured(slot) {
     const L = this.layers[slot];
     if (!L) return null;
     const out = new Uint8Array(this.baseTriCount);
     let any = false;
     for (let f = 0; f < this.baseTriCount; f++) {
       if (this.nChild[f] !== NO_CHILD) continue;   // split: partly textured either way
-      let untextured;
-      if (includeOnly) {
-        untextured = !L.state[f] && (!L.cov ||
-          (L.cov[this.vertId[f * 3]] === 0 && L.cov[this.vertId[f * 3 + 1]] === 0 && L.cov[this.vertId[f * 3 + 2]] === 0));
-      } else {
-        untextured = !!L.state[f];
-      }
+      const untextured = !L.state[f] && (!L.cov ||
+        (L.cov[this.vertId[f * 3]] === 0 && L.cov[this.vertId[f * 3 + 1]] === 0 && L.cov[this.vertId[f * 3 + 2]] === 0));
       if (untextured) { out[f] = 1; any = true; }
     }
     return any ? out : null;

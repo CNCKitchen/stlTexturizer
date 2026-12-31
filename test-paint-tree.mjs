@@ -4,7 +4,7 @@
 //   node test-paint-tree.mjs
 import * as THREE from 'three';
 import { PaintTree } from './js/paintTree.js';
-import { buildAdjacency } from './js/exclusion.js';
+import { buildAdjacency } from './js/mask.js';
 
 let fails = 0, runs = 0;
 const check = (name, ok, info = '') => { runs++; if (!ok) { fails++; console.log('FAIL ' + name, info); } else console.log('ok   ' + name, info); };

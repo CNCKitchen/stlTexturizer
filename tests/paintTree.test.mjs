@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { PaintTree } from '../js/paintTree.js';
-import { buildAdjacency } from '../js/exclusion.js';
+import { buildAdjacency } from '../js/mask.js';
 
 // Issue #134: a project's paint must come back on the re-imported model even
 // though model.stl is written in the original pose and float32, so the

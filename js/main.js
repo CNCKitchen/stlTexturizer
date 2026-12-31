@@ -6,12 +6,18 @@
 import * as THREE from 'three';
 import { initViewer, loadGeometry, setMeshMaterial, setMeshGeometry, setWireframe,
          getControls, getCamera, getCurrentMesh,
-         setExclusionOverlay, setHoverPreview, setViewerTheme,
+         setMaskOverlay, setFaceColorOverlay, setHoverPreview, setViewerTheme,
          setProjection, requestRender,
          clearDiagOverlays, setDiagEdges, addDiagFaces,
          setRotationGizmo, isGizmoDragging, isSoftwareRendering, setTurntable,
          setSectionView, setSectionAxis, flipSection, setSectionHandlesLocked,
          sectionVisibleHits } from './viewer.js';
+import { normalizeAngle, clockwiseArc, mirrorAngle, clampHandleAngle, orderedHandleWedge, angleInArrowBand,
+         angularDistance, angleFromCanvasDelta, dialCanvasAngle, rotateHandleWedge,
+         snapWedge, collectAngleFaces, HANDLE_MIN_ANGLE, HANDLE_MAX_ANGLE,
+         DIAL_START_ANGLE, DIAL_VISIBLE_ARC,
+         xyDialCanvasAngle, xyAngleFromCanvasDelta, xyAngleInArrowBand,
+         rotateXYWedge, snapXYWedge, collectXYAngleFaces, normalizeXYAngle, normalizeXYWedge, xyWedgeArc, stepXYAngle } from './angleSelection.js';
 import { loadModelFile, computeBounds, getTriangleCount }  from './stlLoader.js';
 import { estimateStep } from './stepLoader.js';
 import { resolveStepSettings } from './stepConvert.js';
@@ -28,9 +34,10 @@ import { runExportPipeline }  from './exportPipeline.js';
 import { runPreviewPipeline, computeFaceNormals } from './previewPipeline.js';
 import { exportSTL, export3MF } from './exporter.js';
 import { buildAdjacency, bucketFill,
-         buildExclusionOverlayGeo, buildFaceWeights } from './exclusion.js';
-import { buildSoftExclusion, softPaintedFaces } from './softMask.js';
+         buildMaskOverlayGeo, buildFaceWeights } from './mask.js';
+import { buildSoftMask, softPaintedFaces } from './softMask.js';
 import { PaintTree } from './paintTree.js';
+import { usedColorIndices, countColors, facesOfColors, cornerColors } from './faceColors.js';
 import { runFastDiagnostics, runExpensiveDiagnostics,
          getEdgePositions } from './meshValidation.js';
 import { t, tHtml, initLang, setLang, getLang, applyTranslations, TRANSLATIONS } from './i18n.js';
@@ -84,7 +91,7 @@ let _paintCoverCache   = new Map();   // per (slot, geometry): paint arrays for 
 let triangleAdjacency  = null;        // Array from buildAdjacency
 let triangleCentroids  = null;        // Float32Array from buildAdjacency
 let triangleFaceNormals = null;       // Float32Array — local-space unit face normal per tri
-let exclusionTool      = null;        // 'brush' | 'bucket' | null
+let maskTool      = null;        // 'brush' | 'bucket' | null
 let eraseMode          = false;
 let brushIsRadius      = true;
 let brushRadius        = 5.0;
@@ -92,8 +99,19 @@ let brushHardness      = 0.5;         // circle brush: 1 = hard, leaf-exact; < 1
 let brushPrecision     = true;        // circle brush: true = Precision (refines under the stroke), false = Standard (whole triangles)
 let bucketThreshold    = 20;
 let isPainting         = false;
-let selectionMode      = false;       // false = exclude painted faces; true = include only painted faces
-let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking — neither mode button is highlighted
+let currentFaceColors    = null;          // 3MF basematerials colours of the loaded mesh, or null
+let _faceColorOverlayGeo = null;         // dim overlay geometry carrying those colours
+let _faceColorOverlayVerts = -1;         // vertex count it was built for
+let _faceColorOverlayPainted = -1;      // paint signature the cached geometry was built for
+let _selectedColorIdx = -1;               // palette index the button shows
+let _hoveredColorIdx = -1;                // palette index emphasised while hovering
+let _colorMenuOpen = false;               // whether the colour menu is open
+// Z dial: compass angles, 0° = +Z, 90° = East, 180° = −Z.
+const angleZState  = { inner: 45, outer: 135 };
+// XY dial: mathematical angles, 0° = +X, 90° = +Y, 180° = −X, 270° = −Y.
+const angleXYState = { inner: 0, outer: 360 };
+let selectionMode      = false;       // false = add mode (painted faces receive texture); true = remove mode (painted faces don't receive texture)
+let maskModeChosen     = false;       // false until the user (or a loaded/seeded mask) engages surface masking
 let _lastHoverTriIdx   = -1;          // last triangle index used for hover preview
 let _lastHoverKey      = '';          // Standard circle brush: erase flag + faces of the last hover preview
 let placeOnFaceActive  = false;       // true while "Place on Face" mode is active
@@ -108,6 +126,7 @@ let rotateAngles       = { x: 0, y: 0, z: 0 };  // accumulated rotation in degre
 let refineLengthUserSet = false;      // true once the user picks an output resolution (slider, field, wheel or Smart) — kept across model loads
 let _rotateOriginalPositions = null;  // Float32Array snapshot before any rotation
 const _raycaster       = new THREE.Raycaster();
+const _ndcResult       = new THREE.Vector2();
 let _lastPaintHitPoint = null;        // THREE.Vector3 — last brush paint position for shift-line
 let _strokeLastPoint   = null;        // THREE.Vector3 — previous point of the current drag (soft brush sweeps from it)
 let _shiftLineMesh     = null;        // THREE.Line — preview line from last paint to cursor
@@ -412,10 +431,7 @@ const smartResBtn  = document.getElementById('smart-res-btn');
 const smartResInfo = document.getElementById('smart-res-info');
 const maxTriVal    = document.getElementById('max-triangles-val');
 
-const bottomAngleLimitSlider = document.getElementById('bottom-angle-limit');
-const topAngleLimitSlider    = document.getElementById('top-angle-limit');
-const bottomAngleLimitVal    = document.getElementById('bottom-angle-limit-val');
-const topAngleLimitVal       = document.getElementById('top-angle-limit-val');
+// Angle sliders removed - replaced by wedge control
 const seamBlendSlider        = document.getElementById('seam-blend');
 const seamBlendVal           = document.getElementById('seam-blend-val');
 const seamBandWidthSlider    = document.getElementById('seam-band-width');
@@ -460,29 +476,48 @@ const harvestTolRow          = document.getElementById('harvest-tol-row');
 const preserveUntexturedChk  = document.getElementById('preserve-untextured-chk');
 
 // ── Exclusion panel DOM refs ──────────────────────────────────────────────────
-const exclBrushBtn        = document.getElementById('excl-brush-btn');
-const exclBucketBtn       = document.getElementById('excl-bucket-btn');
-const exclBrushTypeRow    = document.getElementById('excl-brush-type-row');
-const exclBrushSingleBtn  = document.getElementById('excl-brush-single');
-const exclBrushRadiusBtn  = document.getElementById('excl-brush-radius-btn');
-const exclBrushModeRow    = document.getElementById('excl-brush-mode-row');
-const exclBrushStandardBtn  = document.getElementById('excl-brush-standard');
-const exclBrushPrecisionBtn = document.getElementById('excl-brush-precision');
-const exclRadiusRow       = document.getElementById('excl-radius-row');
-const exclBrushRadiusSlider = document.getElementById('excl-brush-radius-slider');
-const exclBrushRadiusVal    = document.getElementById('excl-brush-radius-val');
-const exclHardnessRow       = document.getElementById('excl-hardness-row');
-const exclBrushHardnessSlider = document.getElementById('excl-brush-hardness-slider');
-const exclBrushHardnessVal    = document.getElementById('excl-brush-hardness-val');
-const exclThresholdRow    = document.getElementById('excl-threshold-row');
-const exclThresholdSlider = document.getElementById('excl-threshold-slider');
-const exclThresholdVal    = document.getElementById('excl-threshold-val');
-const exclCount           = document.getElementById('excl-count');
-const exclClearBtn        = document.getElementById('excl-clear-btn');
-const exclModeExcludeBtn  = document.getElementById('excl-mode-exclude');
-const exclModeIncludeBtn  = document.getElementById('excl-mode-include');
-const exclSectionHeading  = document.getElementById('excl-section-heading');
-const exclHint            = document.getElementById('excl-hint');
+const maskBrushBtn        = document.getElementById('mask-brush-btn');
+const maskBucketBtn       = document.getElementById('mask-bucket-btn');
+const maskBrushTypeRow    = document.getElementById('mask-brush-type-row');
+const maskBrushSingleBtn  = document.getElementById('mask-brush-single');
+const maskBrushRadiusBtn  = document.getElementById('mask-brush-radius-btn');
+const maskBrushModeRow    = document.getElementById('mask-brush-mode-row');
+const maskBrushStandardBtn  = document.getElementById('mask-brush-standard');
+const maskBrushPrecisionBtn = document.getElementById('mask-brush-precision');
+const maskRadiusRow       = document.getElementById('mask-radius-row');
+const maskBrushRadiusSlider = document.getElementById('mask-brush-radius-slider');
+const maskBrushRadiusVal    = document.getElementById('mask-brush-radius-val');
+const maskHardnessRow       = document.getElementById('mask-hardness-row');
+const maskBrushHardnessSlider = document.getElementById('mask-brush-hardness-slider');
+const maskBrushHardnessVal    = document.getElementById('mask-brush-hardness-val');
+const maskThresholdRow    = document.getElementById('mask-threshold-row');
+const maskThresholdSlider = document.getElementById('mask-threshold-slider');
+const maskThresholdVal    = document.getElementById('mask-threshold-val');
+const maskCount           = document.getElementById('mask-count');
+const maskAddAllBtn       = document.getElementById('mask-add-all-btn');
+const maskClearBtn        = document.getElementById('mask-clear-btn');
+const maskModeAddBtn      = document.getElementById('mask-mode-add');
+const maskModeRemoveBtn   = document.getElementById('mask-mode-remove');
+const maskSectionHeading  = document.getElementById('mask-section-heading');
+const maskHint            = document.getElementById('mask-hint');
+const maskColorRow        = document.getElementById('mask-color-row');
+const maskColorPicker     = document.getElementById('mask-color-picker');
+const maskColorToggle     = document.getElementById('mask-color-toggle');
+const maskColorSwatch     = document.getElementById('mask-color-swatch');
+const maskColorValue      = document.getElementById('mask-color-value');
+const maskColorMenu       = document.getElementById('mask-color-menu');
+const maskColorAddBtn     = document.getElementById('mask-color-add-btn');
+const maskColorBtn        = document.getElementById('mask-color-btn');
+const maskColorGrid       = document.getElementById('mask-color-grid');
+const maskAngleBtn        = document.getElementById('mask-angle-btn');
+const maskAngleRow        = document.getElementById('mask-angle-row');
+const maskAngleApplyBtn   = document.getElementById('mask-angle-apply-btn');
+const angleZCanvas   = document.getElementById('angle-z-canvas');
+const angleZInnerVal = document.getElementById('angle-z-inner-val');
+const angleZOuterVal = document.getElementById('angle-z-outer-val');
+const angleXYCanvas   = document.getElementById('angle-xy-canvas');
+const angleXYInnerVal = document.getElementById('angle-xy-inner-val');
+const angleXYOuterVal = document.getElementById('angle-xy-outer-val');
 
 // ── Texture layer strip DOM refs ──────────────────────────────────────────────
 const layerList   = document.getElementById('layer-list');
@@ -1141,7 +1176,7 @@ function populateLanguageSelector() {
       const sy = currentBounds.size.y.toFixed(2);
       const sz = currentBounds.size.z.toFixed(2);
       _setMeshInfo(triCount, mb, sx, sy, sz);
-      refreshExclusionOverlay();
+      refreshMaskOverlay();
       if (lastFastDiag) renderFastDiag(lastFastDiag);
       if (lastAdvancedDiag) renderAdvancedDiag(lastAdvancedDiag);
     }
@@ -1739,13 +1774,8 @@ function wireEvents() {
   refineLenVal.addEventListener('change', markRefineLengthUserSet);
   refineLenVal.addEventListener('wheel', markRefineLengthUserSet);
   linkSlider(maxTriSlider, maxTriVal, v => { settings.maxTriangles = v; return formatM(v); }, false);
-  linkSlider(bottomAngleLimitSlider, bottomAngleLimitVal, v => {
-    settings.bottomAngleLimit = v; _falloffDirty = true;
-    syncSmoothBottomToLimit();
-    return v;
-  });
+  // Angle sliders removed - replaced by wedge control
   smoothBottomChk.addEventListener('change', () => { smoothBottomAutoOff = false; });
-  linkSlider(topAngleLimitSlider,    topAngleLimitVal,    v => { settings.topAngleLimit    = v; _falloffDirty = true; return v; });
   linkSlider(seamBlendSlider,        seamBlendVal,        v => { settings.mappingBlend     = v; return v.toFixed(2); });
   linkSlider(seamBandWidthSlider,    seamBandWidthVal,    v => { settings.seamBandWidth    = v; return v.toFixed(2); });
   linkSlider(textureSmoothingSlider, textureSmoothingVal, v => { settings.textureSmoothing = v; return v.toFixed(1); });
@@ -1915,7 +1945,7 @@ function wireEvents() {
     // The plane handles hide while a click tool is active; switching the cut on
     // hands the mouse to them so it can be placed first.
     if (sectionToggle.checked) {
-      if (exclusionTool) setExclusionTool(null);
+      if (maskTool) setMaskTool(null);
       if (placeOnFaceActive) togglePlaceOnFace(false);
       if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     }
@@ -1929,72 +1959,123 @@ function wireEvents() {
 
   // ── Exclusion tool wiring ─────────────────────────────────────────────────
 
-  exclBrushBtn.addEventListener('click', () => setExclusionTool('brush'));
-  exclBucketBtn.addEventListener('click', () => setExclusionTool('bucket'));
+  maskBrushBtn.addEventListener('click', () => setMaskTool('brush'));
+  maskBucketBtn.addEventListener('click', () => setMaskTool('bucket'));
+  maskColorBtn.addEventListener('click', () => setMaskTool('color'));
+  maskAngleBtn.addEventListener('click', () => setMaskTool('angle'));
+  maskAngleApplyBtn.addEventListener('click', _applyAngleFaces);
 
-  // Shift key toggles erase mode
+  // ── Angle dial controls ─────────────────────────────────────────────────
+  initAngleZDial();
+  initAngleXYDial();
+
+  // Compact increment/decrement controls for manual angle entry. Stepping
+  // preserves fractional values and reuses the normal input-event path.
+  document.querySelectorAll('.angle-step-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = document.getElementById(btn.dataset.angleInput);
+      if (!input) return;
+      const value = Number(input.value);
+      const current = Number.isFinite(value) ? value : 0;
+      const min = Number(input.min);
+      const max = Number(input.max);
+      const delta = Number(btn.dataset.angleDelta);
+      // XY is a full circle and wraps; Z retains its handle limits.
+      const next = input.id.startsWith('angle-xy-')
+        ? stepXYAngle(current, delta)
+        : Math.max(min, Math.min(max, current + delta));
+      input.value = String(next);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  });
+
+  // Shift key toggles erase mode and provides visual feedback
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Shift' && exclusionTool) eraseMode = true;
+    if (e.key === 'Shift' && maskTool) {
+      eraseMode = true;
+      // Visual feedback: highlight the opposite mode button and remove active from current
+      if (selectionMode) {
+        // In Remove mode, Shift means Add - highlight Add button, remove active from Remove
+        maskModeRemoveBtn.classList.remove('active');
+        maskModeAddBtn.classList.add('shift-active');
+      } else {
+        // In Add mode, Shift means Remove - highlight Remove button, remove active from Add
+        maskModeAddBtn.classList.remove('active');
+        maskModeRemoveBtn.classList.add('shift-active');
+      }
+    }
   });
   document.addEventListener('keyup', (e) => {
-    if (e.key === 'Shift') eraseMode = false;
+    if (e.key === 'Shift') {
+      eraseMode = false;
+      // Remove visual feedback and restore active states
+      maskModeAddBtn.classList.remove('shift-active');
+      maskModeRemoveBtn.classList.remove('shift-active');
+      // Restore the correct active state based on current mode
+      if (selectionMode) {
+        maskModeRemoveBtn.classList.add('active');
+      } else {
+        maskModeAddBtn.classList.add('active');
+      }
+    }
   });
 
-  exclBrushSingleBtn.addEventListener('click', () => {
+  maskBrushSingleBtn.addEventListener('click', () => {
     brushIsRadius = false;
-    exclBrushSingleBtn.classList.add('active');
-    exclBrushRadiusBtn.classList.remove('active');
-    exclBrushModeRow.classList.add('hidden');
-    exclRadiusRow.classList.add('hidden');
-    exclHardnessRow.classList.add('hidden');
-    canvas.style.cursor = exclusionTool ? 'crosshair' : '';
+    maskBrushSingleBtn.classList.add('active');
+    maskBrushRadiusBtn.classList.remove('active');
+    maskBrushModeRow.classList.add('hidden');
+    maskRadiusRow.classList.add('hidden');
+    maskHardnessRow.classList.add('hidden');
+    canvas.style.cursor = maskTool ? 'crosshair' : '';
     brushCursorEl.style.display = 'none';
   });
 
-  exclBrushRadiusBtn.addEventListener('click', () => {
+  maskBrushRadiusBtn.addEventListener('click', () => {
     brushIsRadius = true;
-    exclBrushRadiusBtn.classList.add('active');
-    exclBrushSingleBtn.classList.remove('active');
-    if (exclusionTool === 'brush') exclBrushModeRow.classList.remove('hidden');
-    if (exclusionTool === 'brush') exclRadiusRow.classList.remove('hidden');
-    if (exclusionTool === 'brush' && brushPrecision) exclHardnessRow.classList.remove('hidden');
-    if (exclusionTool === 'brush') canvas.style.cursor = 'none';
+    maskBrushRadiusBtn.classList.add('active');
+    maskBrushSingleBtn.classList.remove('active');
+    if (maskTool === 'brush') maskBrushModeRow.classList.remove('hidden');
+    if (maskTool === 'brush') maskRadiusRow.classList.remove('hidden');
+    if (maskTool === 'brush' && brushPrecision) maskHardnessRow.classList.remove('hidden');
+    if (maskTool === 'brush') canvas.style.cursor = 'none';
   });
 
   // Standard marks whole triangles (hard only); Precision refines under the
   // stroke and is the only mode with a soft edge.
   const setBrushPrecision = (on) => {
     brushPrecision = on;
-    exclBrushStandardBtn.classList.toggle('active', !on);
-    exclBrushPrecisionBtn.classList.toggle('active', on);
-    exclHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && on));
+    maskBrushStandardBtn.classList.toggle('active', !on);
+    maskBrushPrecisionBtn.classList.toggle('active', on);
+    maskHardnessRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius && on));
     updateBrushCursorHardness();
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
   };
-  exclBrushStandardBtn.addEventListener('click', () => setBrushPrecision(false));
-  exclBrushPrecisionBtn.addEventListener('click', () => setBrushPrecision(true));
+  maskBrushStandardBtn.addEventListener('click', () => setBrushPrecision(false));
+  maskBrushPrecisionBtn.addEventListener('click', () => setBrushPrecision(true));
 
-  exclBrushRadiusSlider.addEventListener('input', () => {
-    brushRadius = parseFloat(exclBrushRadiusSlider.value) / 2;
-    exclBrushRadiusVal.value = parseFloat(exclBrushRadiusSlider.value);
+  maskBrushRadiusSlider.addEventListener('input', () => {
+    brushRadius = parseFloat(maskBrushRadiusSlider.value) / 2;
+    maskBrushRadiusVal.value = parseFloat(maskBrushRadiusSlider.value);
   });
-  exclBrushRadiusSlider.addEventListener('dblclick', () => {
-    exclBrushRadiusSlider.value = exclBrushRadiusSlider.defaultValue;
-    brushRadius = parseFloat(exclBrushRadiusSlider.value) / 2;
-    exclBrushRadiusVal.value = parseFloat(exclBrushRadiusSlider.value);
+  maskBrushRadiusSlider.addEventListener('dblclick', () => {
+    maskBrushRadiusSlider.value = maskBrushRadiusSlider.defaultValue;
+    brushRadius = parseFloat(maskBrushRadiusSlider.value) / 2;
+    maskBrushRadiusVal.value = parseFloat(maskBrushRadiusSlider.value);
   });
-  exclBrushRadiusVal.addEventListener('change', () => {
-    let diam = Math.max(0.2, Math.min(100, parseFloat(exclBrushRadiusVal.value) || 10));
+  maskBrushRadiusVal.addEventListener('change', () => {
+    let diam = Math.max(0.2, Math.min(100, parseFloat(maskBrushRadiusVal.value) || 10));
     brushRadius = diam / 2;
-    exclBrushRadiusSlider.value = diam;
-    exclBrushRadiusVal.value = diam;
+    maskBrushRadiusSlider.value = diam;
+    maskBrushRadiusVal.value = diam;
   });
-  addFineWheelSupport(exclBrushRadiusVal, (v) => {
+  addFineWheelSupport(maskBrushRadiusVal, (v) => {
     const diam = Math.max(0.2, Math.min(100, v));
     brushRadius = diam / 2;
-    exclBrushRadiusSlider.value = diam;
-    exclBrushRadiusVal.value = diam;
+    maskBrushRadiusSlider.value = diam;
+    maskBrushRadiusVal.value = diam;
   });
 
   // Hardness (percent in the UI, 0–1 internally). The brush refines the mesh
@@ -2002,56 +2083,75 @@ function wireEvents() {
   const setHardness = (pct) => {
     pct = Math.max(0, Math.min(100, Math.round(pct)));
     brushHardness = pct / 100;
-    exclBrushHardnessSlider.value = pct;
-    exclBrushHardnessVal.value = pct;
+    maskBrushHardnessSlider.value = pct;
+    maskBrushHardnessVal.value = pct;
     updateBrushCursorHardness();
   };
-  exclBrushHardnessSlider.addEventListener('input', () => setHardness(parseFloat(exclBrushHardnessSlider.value)));
-  exclBrushHardnessSlider.addEventListener('dblclick', () => setHardness(parseFloat(exclBrushHardnessSlider.defaultValue)));
-  exclBrushHardnessVal.addEventListener('change', () => {
-    const v = parseFloat(exclBrushHardnessVal.value);
-    setHardness(Number.isFinite(v) ? v : parseFloat(exclBrushHardnessSlider.defaultValue));
+  maskBrushHardnessSlider.addEventListener('input', () => setHardness(parseFloat(maskBrushHardnessSlider.value)));
+  maskBrushHardnessSlider.addEventListener('dblclick', () => setHardness(parseFloat(maskBrushHardnessSlider.defaultValue)));
+  maskBrushHardnessVal.addEventListener('change', () => {
+    const v = parseFloat(maskBrushHardnessVal.value);
+    setHardness(Number.isFinite(v) ? v : parseFloat(maskBrushHardnessSlider.defaultValue));
   });
-  addFineWheelSupport(exclBrushHardnessVal, (v) => setHardness(v));
+  addFineWheelSupport(maskBrushHardnessVal, (v) => setHardness(v));
   updateBrushCursorHardness();
 
-  exclThresholdSlider.addEventListener('input', () => {
-    setBucketThreshold(exclThresholdSlider.value);
+  maskThresholdSlider.addEventListener('input', () => {
+    setBucketThreshold(maskThresholdSlider.value);
   });
-  exclThresholdSlider.addEventListener('dblclick', () => {
-    setBucketThreshold(exclThresholdSlider.defaultValue);
+  maskThresholdSlider.addEventListener('dblclick', () => {
+    setBucketThreshold(maskThresholdSlider.defaultValue);
     _autoSaveSettings();
   });
-  exclThresholdVal.addEventListener('change', () => {
-    setBucketThreshold(exclThresholdVal.value);
+  maskThresholdVal.addEventListener('change', () => {
+    setBucketThreshold(maskThresholdVal.value);
   });
-  addFineWheelSupport(exclThresholdVal, (v) => {
+  addFineWheelSupport(maskThresholdVal, (v) => {
     setBucketThreshold(v);
     _autoSaveSettings();
   });
 
-  exclClearBtn.addEventListener('click', () => {
+  maskClearBtn.addEventListener('click', () => {
     if (paintTree) paintTree.clearLayer(_activeSlot());
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
+  });
+
+  maskAddAllBtn.addEventListener('click', () => {
+    if (!paintTree || !currentGeometry) return;
+    const faces = Array.from({ length: paintTree.baseTriCount }, (_, face) => face);
+    paintTree.paintFaces(_activeSlot(), faces, false);
+    maskModeChosen = true;
+    updateMaskModeButtons();
+    refreshMaskOverlay();
+    updatePreview();
+  });
+
+  // 3MF colour selection: clicking a colour directly adds/removes faces
+  maskColorToggle.addEventListener('click', (e) => { e.stopPropagation(); _toggleColorMenu(); });
+  document.addEventListener('click', (e) => {
+    // Clicking anywhere outside the picker closes the menu.
+    if (_colorMenuOpen && !maskColorPicker.contains(e.target)) _closeColorMenu();
   });
 
   // Clicking a mask-mode button pre-selects the fill tool so painting can
   // start without an extra click (an already-active brush is kept). Only the
   // buttons do this — programmatic setSelectionMode() calls (project load,
   // session restore) must not activate a paint tool.
-  exclModeExcludeBtn.addEventListener('click', () => {
-    const tool = exclusionTool; // changing the mode drops the active tool
+  maskModeAddBtn.addEventListener('click', () => {
+    const tool = maskTool; // changing the mode drops the active tool
     maskModeChosen = true;
-    setSelectionMode(false);   // early-returns if already exclude…
+    setSelectionMode(false);   // early-returns if already add…
     updateMaskModeButtons();   // …so refresh the highlight explicitly
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    // Restore the tool that was active before the mode switch.
+    if (!maskTool) setMaskTool(tool || 'bucket');
   });
-  exclModeIncludeBtn.addEventListener('click', () => {
-    const tool = exclusionTool;
+  maskModeRemoveBtn.addEventListener('click', () => {
+    const tool = maskTool;
     maskModeChosen = true;
     setSelectionMode(true);
     updateMaskModeButtons();
-    if (!exclusionTool) setExclusionTool(tool || 'bucket');
+    // Restore the tool that was active before the mode switch.
+    if (!maskTool) setMaskTool(tool || 'bucket');
   });
 
   // ── Canvas mouse events for exclusion painting ────────────────────────────
@@ -2077,7 +2177,7 @@ function wireEvents() {
     }
 
     // Pressing on the stamp's patch grabs it — no tool needed.
-    if (!exclusionTool && !placeOnFaceActive && !rotateActive) {
+    if (!maskTool && !placeOnFaceActive && !rotateActive) {
       const hit = _stampPatchHit(e);
       if (hit) {
         e.preventDefault();
@@ -2095,9 +2195,13 @@ function wireEvents() {
       return;
     }
 
-    if (!exclusionTool || !paintTree) return;
+    if (!maskTool || !paintTree) return;
 
-    if (exclusionTool === 'bucket') {
+    // Only Brush and Fill mutate the selection. Angle and Colour are helpers;
+    // their viewport presses must leave the camera controls untouched.
+    if (maskTool !== 'brush' && maskTool !== 'bucket') return;
+
+    if (maskTool === 'bucket') {
       e.preventDefault();
       _lastHoverTriIdx = -1;
       setHoverPreview(null);
@@ -2106,8 +2210,9 @@ function wireEvents() {
       if (triIdx >= 0) {
         // Bucket fill works on base faces: every leaf of a filled face is painted.
         const filled = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
-        paintTree.paintFaces(_activeSlot(), filled, eraseMode);
-        refreshExclusionOverlay();
+        // Persistent selection: Add paints, Remove erases; Shift inverts.
+        paintTree.paintFaces(_activeSlot(), filled, selectionMode !== eraseMode);
+        refreshMaskOverlay();
         _lastHoverTriIdx = -1;
         setHoverPreview(null);
       }
@@ -2132,7 +2237,7 @@ function wireEvents() {
 
   canvas.addEventListener('mousemove', (e) => {
     // Paint-Events sofort verarbeiten (jeder Event zaehlt fuer lueckenloses Malen)
-    if (isPainting && exclusionTool === 'brush') {
+    if (isPainting && maskTool === 'brush') {
       paintAt(e);
       // Cursor-Update kann warten
       _pendingHoverEvent = e;
@@ -2160,11 +2265,11 @@ function wireEvents() {
         }
         if (currentGeometry) _updateStampHoverCursor(ev);
         if (placeOnFaceActive && currentGeometry) { updatePlaceOnFaceHover(ev); return; }
-        if (exclusionTool === 'brush') {
+        if (maskTool === 'brush') {
           updateBrushCursor(ev);
           if (!isPainting && currentGeometry) updateBrushHover(ev);
           _updateShiftLinePreview(ev);
-        } else if (exclusionTool === 'bucket' && !isPainting && currentGeometry) {
+        } else if (maskTool === 'bucket' && !isPainting && currentGeometry) {
           updateBucketHover(ev);
         }
       });
@@ -2173,7 +2278,13 @@ function wireEvents() {
 
   canvas.addEventListener('mouseleave', () => {
     _lastHoverTriIdx = -1;
-    setHoverPreview(null);
+    if (maskTool === 'angle') {
+      // Moving from the viewport back to the sidebar must not erase the
+      // angle preview; recompute it so the highlight stays visible.
+      _previewAngleFaces();
+    } else {
+      setHoverPreview(null);
+    }
     brushCursorEl.style.display = 'none';
   });
 
@@ -2215,7 +2326,7 @@ function wireEvents() {
       if (rotateActive) toggleRotateMode(false);
       if (placeOnFaceActive) togglePlaceOnFace(false);
       if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
-      if (exclusionTool) setExclusionTool(null);
+      if (maskTool) setMaskTool(null);
       licenseOverlay.classList.add('hidden');
       imprintOverlay.classList.add('hidden');
       closeStepDialog();
@@ -2233,78 +2344,108 @@ function wireEvents() {
 function setSelectionMode(include, { clear = true } = {}) {
   if (selectionMode === include) return;
   selectionMode = include;
-  // Include-only is never the implicit default, so entering it always counts
-  // as engaging the masking UI. Exclude can be entered programmatically as a
+  // Remove mode is never the implicit default, so entering it always counts
+  // as engaging the masking UI. Add can be entered programmatically as a
   // reset-to-default; those call sites manage maskModeChosen themselves.
-  if (include) maskModeChosen = true;
+  if (!include) maskModeChosen = true;
   updateMaskModeButtons();
-  if (exclusionTool) setExclusionTool(null);
-  exclSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
-  exclHint.textContent = selectionMode
-    ? t('excl.hintInclude')
-    : t('excl.hintExclude');
-  // Clear the layer's paint — it had the opposite meaning in the previous
-  // mode. (Switching layers passes clear:false: the paint is the other
+  if (maskTool) setMaskTool(null);
+  // NOTE: maskSectionHeading and maskHint elements don't exist in current HTML
+  // maskSectionHeading.textContent = selectionMode ? t('sections.surfaceSelection') : t('sections.surfaceMasking');
+  // maskHint.textContent = selectionMode
+  //   ? t('mask.hintRemove')
+  //   : t('mask.hintAdd');
+  // NOTE: We no longer clear the layer's paint when switching modes.
+  // The selection persists across mode switches, allowing users to add faces
+  // in "Add" mode and then switch to "Remove" mode to subtract faces.
+  // (Switching layers passes clear:false: the paint is the other
   // layer's, already in its own mode.)
-  if (clear && paintTree) paintTree.clearLayer(_activeSlot());
-  refreshExclusionOverlay();
+  // if (clear && paintTree) paintTree.clearLayer(_activeSlot());
+  refreshMaskOverlay();
 }
 
-// Neither mode button is highlighted until masking is engaged (maskModeChosen)
-// — Exclude is still the effective default internally, but the user should
-// deliberately pick a mode (or a tool) before it lights up.
+// Add is the default mode; Remove is highlighted when it is selected.
 function updateMaskModeButtons() {
-  const excludeOn = maskModeChosen && !selectionMode;
-  const includeOn = maskModeChosen && selectionMode;
-  exclModeExcludeBtn.classList.toggle('active', excludeOn);
-  exclModeIncludeBtn.classList.toggle('active', includeOn);
-  exclModeExcludeBtn.setAttribute('aria-pressed', String(excludeOn));
-  exclModeIncludeBtn.setAttribute('aria-pressed', String(includeOn));
+  _updateColorAddButton();
+  const addOn = !selectionMode;
+  const removeOn = selectionMode;
+  maskModeAddBtn.classList.toggle('active', addOn);
+  maskModeRemoveBtn.classList.toggle('active', removeOn);
+  maskModeAddBtn.setAttribute('aria-pressed', String(addOn));
+  maskModeRemoveBtn.setAttribute('aria-pressed', String(removeOn));
 }
 
-function setExclusionTool(tool) {
+function setMaskTool(tool) {
   // Clicking the active tool toggles it off; passing null always deactivates
-  exclusionTool = (exclusionTool === tool) ? null : tool;
-  setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive);
+  // All masking tabs share maskTool; switching tabs keeps one active tool.
+  
+
+  maskTool = (maskTool === tool) ? null : tool;
+
+  // Switching away from Brush ends any active stroke and restores the camera.
+  if (maskTool !== 'brush') {
+    isPainting = false;
+    _strokeLastPoint = null;
+    getControls().enabled = true;
+  }
+
+  setSectionHandlesLocked(!!maskTool || placeOnFaceActive);
 
   // Deactivate place-on-face and rotate if an exclusion tool is being activated
-  if (exclusionTool && placeOnFaceActive) togglePlaceOnFace(false);
-  if (exclusionTool && rotateActive) toggleRotateMode(false);
-  if (exclusionTool && stampPlaceActive) toggleStampPlace(false);
+  if (maskTool && placeOnFaceActive) togglePlaceOnFace(false);
+  if (maskTool && rotateActive) toggleRotateMode(false);
+  if (maskTool && stampPlaceActive) toggleStampPlace(false);
 
   // Activating any masking tool engages the masking UI — highlight the mode
   // the paint will apply under (exclude unless include-only was chosen).
-  if (exclusionTool && !maskModeChosen) {
+  if (maskTool && !maskModeChosen) {
     maskModeChosen = true;
     updateMaskModeButtons();
   }
 
   // Exit 3D displacement preview when a masking tool is activated
-  if (exclusionTool && settings.useDisplacement) {
+  if (maskTool && settings.useDisplacement) {
     settings.useDisplacement = false;
     dispPreviewToggle.checked = false;
     toggleDisplacementPreview(false);
   }
-  exclBrushBtn.classList.toggle('active', exclusionTool === 'brush');
-  exclBucketBtn.classList.toggle('active', exclusionTool === 'bucket');
+  maskBrushBtn.classList.toggle('active', maskTool === 'brush');
+  maskBrushBtn.setAttribute('aria-pressed', String(maskTool === 'brush'));
+  maskBucketBtn.classList.toggle('active', maskTool === 'bucket');
+  maskBucketBtn.setAttribute('aria-pressed', String(maskTool === 'bucket'));
+  maskColorBtn.classList.toggle('active', maskTool === 'color');
+  maskColorBtn.setAttribute('aria-pressed', String(maskTool === 'color'));
+  maskAngleBtn.classList.toggle('active', maskTool === 'angle');
+  maskAngleBtn.setAttribute('aria-pressed', String(maskTool === 'angle'));
+  
   // Show brush-type row only while brush is active
-  exclBrushTypeRow.classList.toggle('hidden', exclusionTool !== 'brush');
+  maskBrushTypeRow.classList.toggle('hidden', maskTool !== 'brush');
   // Show radius row only while brush + radius mode is active
-  exclBrushModeRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  exclRadiusRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius));
-  exclHardnessRow.classList.toggle('hidden', !(exclusionTool === 'brush' && brushIsRadius && brushPrecision));
+  maskBrushModeRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius));
+  maskRadiusRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius));
+  maskHardnessRow.classList.toggle('hidden', !(maskTool === 'brush' && brushIsRadius && brushPrecision));
   // Show threshold row only while bucket is active
-  exclThresholdRow.classList.toggle('hidden', exclusionTool !== 'bucket');
-  canvas.style.cursor = (exclusionTool === 'brush' && brushIsRadius) ? 'none' : exclusionTool ? 'crosshair' : '';
-  // Clear hover preview whenever the tool changes or is deactivated
+  maskThresholdRow.classList.toggle('hidden', maskTool !== 'bucket');
+  // Show angle row only while angle tool is active
+  maskAngleRow.classList.toggle('hidden', maskTool !== 'angle');
+  // Keep the colour row and palette overlay synchronized with the tool.
+  _updateFaceColorRow();
+  
+  canvas.style.cursor = (maskTool === 'brush' && brushIsRadius) ? 'none' : maskTool ? 'crosshair' : '';
+  // Brush/fill previews are pointer-dependent. The angle preview is persistent
+  // while the Angle tool is active, so restore it instead of clearing it.
   _lastHoverTriIdx = -1;
-  setHoverPreview(null);
+  if (maskTool === 'angle') {
+    _previewAngleFaces();
+  } else {
+    setHoverPreview(null);
+  }
   // Hide brush cursor if tool deactivated or switched away from radius brush
-  if (!(exclusionTool === 'brush' && brushIsRadius)) {
+  if (!(maskTool === 'brush' && brushIsRadius)) {
     brushCursorEl.style.display = 'none';
   }
   // Re-enable controls if tool was deactivated mid-paint
-  if (!exclusionTool) {
+  if (!maskTool) {
     isPainting = false;
     getControls().enabled = true;
     const dbg = document.getElementById('masking-tri-debug');
@@ -2317,7 +2458,323 @@ function setExclusionTool(tool) {
   }
 }
 
-const _ndcResult = new THREE.Vector2();
+// ── Angle wedge control ─────────────────────────────────────────────────────
+
+function initAngleDial(canvas, innerVal, outerVal, state, mode) {
+  if (!canvas) return;
+
+  const ctx = canvas.getContext('2d');
+  const isZ = mode === 'z';
+  const width = isZ ? 90 : 126;
+  const height = 126;
+  canvas.width = width;
+  canvas.height = height;
+
+  // Both dials use the same radius; the XY canvas is wider so its full circle fits.
+  const radius = height / 2 - 7;
+  const cx = isZ ? 27 : width / 2;
+  const cy = height / 2;
+
+  const draw = () => isZ
+    ? drawAngleZDial(ctx, cx, cy, radius, state)
+    : drawAngleXYDial(ctx, cx, cy, radius, state);
+  const normalizeState = () => {
+    if (!isZ) {
+      const normalized = normalizeXYWedge(state.inner, state.outer);
+      state.inner = normalized.inner;
+      state.outer = normalized.outer;
+    }
+  };
+  const updateDisplay = (dragType = null) => {
+    normalizeState();
+    updateAngleDisplay(state, innerVal, outerVal, isZ, dragType);
+  };
+
+  updateDisplay();
+  draw();
+
+  // Manual entry never snaps. Z mirrors angles on its removed western side;
+  // XY accepts every normalized full-circle angle. Do not rewrite the input
+  // while typing: native number inputs need the decimal-point keystrokes intact.
+  const setManualAngle = (input, isInner) => {
+    if (!input || input.value === '') return;
+    const value = Number(input.value);
+    if (!Number.isFinite(value)) return;
+    const angle = isZ ? mirrorAngle(value) : normalizeXYAngle(value);
+    if (isInner) state.inner = angle;
+    else state.outer = angle;
+    normalizeState();
+    draw();
+    _previewAngleFaces();
+  };
+  const commitManualDisplay = () => updateDisplay();
+  if (innerVal) {
+    innerVal.addEventListener('input', () => setManualAngle(innerVal, true));
+    innerVal.addEventListener('change', commitManualDisplay);
+  }
+  if (outerVal) {
+    outerVal.addEventListener('input', () => setManualAngle(outerVal, false));
+    outerVal.addEventListener('change', commitManualDisplay);
+  }
+
+  // Mouse event handlers
+  let isDragging = false;
+  let dragType = null;
+  let lastAngle = 0;
+
+  const pointerAngle = (dx, dy) => isZ
+    ? angleFromCanvasDelta(dx, dy)
+    : xyAngleFromCanvasDelta(dx, dy);
+  const canvasPoint = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * canvas.width / rect.width,
+      y: (e.clientY - rect.top) * canvas.height / rect.height,
+    };
+  };
+
+  canvas.addEventListener('mousedown', (e) => {
+    const { x, y } = canvasPoint(e);
+    const dx = x - cx;
+    const dy = y - cy;
+    const distance = Math.hypot(dx, dy);
+    const angle = pointerAngle(dx, dy);
+    dragType = null;
+    isDragging = false;
+
+    // The Z dial's removed western half is inert. XY has no inert sector.
+    if (isZ && angle > HANDLE_MAX_ANGLE) return;
+
+    // The arrow owns the middle two-thirds of the wedge; the outer sixth on
+    // each side belongs to the corresponding handle.
+    if (isZ) {
+      const { inner, outer } = orderedHandleWedge(state.inner, state.outer);
+      if (angleInArrowBand(angle, inner, outer)) dragType = 'arrow';
+    } else if (xyAngleInArrowBand(angle, state.inner, state.outer)) {
+      dragType = 'arrow';
+    }
+
+    if (!dragType && distance < radius * 0.2) {
+      dragType = 'rotate';
+    } else if (!dragType && distance >= radius * 0.6 && distance <= radius * 1.2) {
+      const innerDist = angularDistance(angle, normalizeAngle(state.inner));
+      const outerDist = angularDistance(angle, normalizeAngle(state.outer));
+      dragType = innerDist < outerDist ? 'inner' : 'outer';
+    }
+
+    if (dragType) {
+      isDragging = true;
+      lastAngle = angle;
+      updateDisplay(dragType);
+    }
+  });
+
+  // Keep tracking after the pointer leaves the canvas until the left button is released.
+  document.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    const { x, y } = canvasPoint(e);
+    const angle = pointerAngle(x - cx, y - cy);
+
+    if (dragType === 'rotate' || dragType === 'arrow') {
+      const rotated = isZ
+        ? rotateHandleWedge(state.inner, state.outer, angle - lastAngle)
+        : rotateXYWedge(state.inner, state.outer, angle - lastAngle);
+      state.inner = rotated.inner;
+      state.outer = rotated.outer;
+    } else if (dragType === 'inner') {
+      state.inner = isZ ? clampHandleAngle(angle) : normalizeAngle(angle);
+    } else if (dragType === 'outer') {
+      state.outer = isZ ? clampHandleAngle(angle) : normalizeAngle(angle);
+    }
+
+    lastAngle = angle;
+    updateDisplay(dragType);
+    draw();
+    _previewAngleFaces();
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (isDragging) {
+      const snapped = isZ
+        ? snapWedge(state.inner, state.outer, dragType)
+        : snapXYWedge(state.inner, state.outer, dragType);
+      state.inner = snapped.inner;
+      state.outer = snapped.outer;
+      updateDisplay(dragType);
+      draw();
+      _previewAngleFaces();
+    }
+    isDragging = false;
+    dragType = null;
+  });
+
+  canvas.addEventListener('dblclick', () => {
+    state.inner = isZ ? 45 : 0;
+    state.outer = isZ ? 135 : 360;
+    updateDisplay();
+    draw();
+    _previewAngleFaces();
+  });
+}
+
+function initAngleZDial() {
+  initAngleDial(angleZCanvas, angleZInnerVal, angleZOuterVal, angleZState, 'z');
+}
+
+function initAngleXYDial() {
+  initAngleDial(angleXYCanvas, angleXYInnerVal, angleXYOuterVal, angleXYState, 'xy');
+}
+
+function drawAngleZDial(ctx, cx, cy, radius, state) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
+  // The Z dial is a 220° sector running 340°→200°, leaving the western cutout.
+  const dialStartAngle = dialCanvasAngle(DIAL_START_ANGLE);
+  const dialEndAngle = dialStartAngle + DIAL_VISIBLE_ARC * (Math.PI / 180);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, radius, dialStartAngle, dialEndAngle, false);
+  ctx.closePath();
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface2').trim();
+  ctx.fill();
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const { inner: innerAngle, outer: outerAngle } = orderedHandleWedge(state.inner, state.outer);
+  const arc = clockwiseArc(innerAngle, outerAngle);
+  const startAngle = dialCanvasAngle(innerAngle);
+  const endAngle = startAngle + arc * (Math.PI / 180);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.arc(cx, cy, radius * 0.8, startAngle, endAngle, false);
+  ctx.closePath();
+
+  const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  ctx.fillStyle = accentColor + '40';
+  ctx.fill();
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  drawDialHandle(ctx, cx, cy, radius, dialCanvasAngle(mirrorAngle(state.inner)));
+  drawDialHandle(ctx, cx, cy, radius, dialCanvasAngle(mirrorAngle(state.outer)));
+  drawDialNotches(ctx, cx, cy, radius, [0, 90, 180], dialCanvasAngle);
+  drawAxisArrow(ctx, 78, 120, 0, -20, '#6a9ae7', 'Z');
+}
+
+function drawAngleXYDial(ctx, cx, cy, radius, state) {
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
+  // Full circle: every direction is available, including the western half.
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--surface2').trim();
+  ctx.fill();
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--border').trim();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // XY angles increase counterclockwise. Canvas angles run clockwise, so the
+  // wedge arc runs from startAngle down to endAngle.
+  const innerAngle = normalizeAngle(state.inner);
+  const outerAngle = state.outer === 360 ? 360 : normalizeAngle(state.outer);
+  const arc = xyWedgeArc(state.inner, state.outer);
+  const startAngle = xyDialCanvasAngle(innerAngle);
+  const endAngle = startAngle - arc * (Math.PI / 180);
+  ctx.beginPath();
+  if (arc >= 360) {
+    ctx.arc(cx, cy, radius * 0.8, 0, Math.PI * 2);
+  } else {
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, radius * 0.8, startAngle, endAngle, true);
+    ctx.closePath();
+  }
+
+  const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  ctx.fillStyle = accentColor + '40';
+  ctx.fill();
+  ctx.strokeStyle = accentColor;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(innerAngle));
+  drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(outerAngle));
+  drawDialNotches(ctx, cx, cy, radius, [0, 90, 180, 270], xyDialCanvasAngle);
+  drawAxisArrow(ctx, 3, 120, 20, 0, '#ee7979', 'X');
+  drawAxisArrow(ctx, 3, 120, 0, -20, '#5fc083', 'Y');
+}
+
+function drawDialHandle(ctx, cx, cy, radius, canvasAngle) {
+  const handleRadius = 5;
+  const handleDistance = radius * 0.9;
+  const x = cx + handleDistance * Math.cos(canvasAngle);
+  const y = cy + handleDistance * Math.sin(canvasAngle);
+
+  ctx.beginPath();
+  ctx.arc(x, y, handleRadius, 0, Math.PI * 2);
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  ctx.fill();
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+function drawDialNotches(ctx, cx, cy, radius, notchAngles, canvasAngleFn) {
+  const notchLength = 8;
+  ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+  ctx.lineWidth = 1;
+
+  for (const angle of notchAngles) {
+    const canvasAngle = canvasAngleFn(angle);
+    const x1 = cx + (radius - notchLength) * Math.cos(canvasAngle);
+    const y1 = cy + (radius - notchLength) * Math.sin(canvasAngle);
+    const x2 = cx + radius * Math.cos(canvasAngle);
+    const y2 = cy + radius * Math.sin(canvasAngle);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+}
+
+function drawAxisArrow(ctx, x, y, dx, dy, color, label) {
+  const endX = x + dx;
+  const endY = y + dy;
+  const angle = Math.atan2(dy, dx);
+  const head = 4;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(endX, endY);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - head * Math.cos(angle - 0.5), endY - head * Math.sin(angle - 0.5));
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(endX - head * Math.cos(angle + 0.5), endY - head * Math.sin(angle + 0.5));
+  ctx.stroke();
+  ctx.font = '9px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, endX + 4, endY);
+  ctx.restore();
+}
+
+function updateAngleDisplay(state, innerVal, outerVal, isZ, dragType = null) {
+  if (!innerVal || !outerVal) return;
+  const displayAngle = isZ ? mirrorAngle : normalizeXYAngle;
+  const inner = displayAngle(state.inner);
+  const outer = displayAngle(state.outer);
+  const roundInner = dragType === 'inner' || dragType === 'arrow' || dragType === 'rotate';
+  const roundOuter = dragType === 'outer' || dragType === 'arrow' || dragType === 'rotate';
+  innerVal.value = String(roundInner ? Math.round(inner) : inner);
+  outerVal.value = String(roundOuter ? Math.round(outer) : outer);
+}
+
 function _canvasNDC(e) {
   const rect = canvas.getBoundingClientRect();
   _ndcResult.set(
@@ -2423,6 +2880,11 @@ function _createPaintTree(adjData) {
   });
   for (const L of layers) paintTree.addLayer(L.id);
   _dropPaintGeometry();
+  // The new geometry carries its own 3MF palette (or none): refresh the
+  // colour-selection row so it can never offer faces from the previous mesh.
+  currentFaceColors = currentGeometry.userData ? currentGeometry.userData.faceColors : null;
+  _updateFaceColorRow();
+  _refreshFaceColorOverlay();
 }
 
 /**
@@ -2550,31 +3012,32 @@ function _sampledPaint(slot, geometry, parentMap) {
  * Layer i's coverage on `geometry` in shader terms: per-corner 1 = textured
  * (null = everything textured) and per-face user-mask flag (1 = the face is
  * hard-masked, i.e. it forms a mask boundary; null = none).
+ *
+ * The paint tree always stores the SELECTION: painted faces are the selected
+ * ones and receive texture in BOTH Add and Remove mode. Remove mode subtracts
+ * faces from this selection (via erase painting); the viewport never inverts
+ * the cover, so switching modes keeps the visible selection unchanged.
  */
 function _layerCoverOn(i, geometry) {
-  const includeOnly = i === activeLayer ? selectionMode : !!layers[i].includeOnly;
   const src = _layerPaintOn(_slotOf(i), geometry);
-  if (src.coverFor === includeOnly && src.cover !== undefined) return { cover: src.cover, hardMasked: src.hardMasked };
+  if (src.cover !== undefined) return { cover: src.cover, hardMasked: src.hardMasked };
   const { paint, hard } = src;
   const triCount = geometry.attributes.position.count / 3;
   if (!paint) {
-    src.coverFor = includeOnly;
-    src.cover = includeOnly ? new Float32Array(triCount * 3) : null;
-    src.hardMasked = includeOnly ? new Uint8Array(triCount).fill(1) : null;
+    // No paint data on this geometry: nothing selected, so nothing textured.
+    src.cover = new Float32Array(triCount * 3);
+    src.hardMasked = new Uint8Array(triCount).fill(1);
     return { cover: src.cover, hardMasked: src.hardMasked };
   }
+  // Selection = paint: painted corners are textured (cover = paint).
   const cover = new Float32Array(paint.length);
   const hardMasked = new Uint8Array(triCount);
-  if (includeOnly) {
-    for (let k = 0; k < paint.length; k++) cover[k] = paint[k];
-    for (let t = 0; t < triCount; t++) {
-      hardMasked[t] = (!hard[t] && paint[t * 3] === 0 && paint[t * 3 + 1] === 0 && paint[t * 3 + 2] === 0) ? 1 : 0;
-    }
-  } else {
-    for (let k = 0; k < paint.length; k++) cover[k] = 1 - paint[k];
-    hardMasked.set(hard);
+  for (let k = 0; k < paint.length; k++) cover[k] = paint[k];
+  for (let t = 0; t < triCount; t++) {
+    // Unpainted, non-soft faces form the mask boundary.
+    hardMasked[t] = (!hard[t] && paint[t * 3] === 0 && paint[t * 3 + 1] === 0 && paint[t * 3 + 2] === 0) ? 1 : 0;
   }
-  src.coverFor = includeOnly; src.cover = cover; src.hardMasked = hardMasked;
+  src.cover = cover; src.hardMasked = hardMasked;
   return { cover, hardMasked };
 }
 
@@ -2594,16 +3057,20 @@ function _paintSingleHit(hit, mesh, strokeFrom = null) {
   if (!paintTree) return;
   const slot = _activeSlot();
   const seedFace = _baseFaceOf(hit.faceIndex, mesh.geometry);
+  // The selection is persistent: Add mode paints (adds to the selection),
+  // Remove mode erases (subtracts from it). Shift (eraseMode) inverts the
+  // mode's default operation, so Remove + Shift adds back to the selection.
+  const erase = selectionMode !== eraseMode;
   if (brushIsRadius) {
     paintTree.paintStroke({
       slot, seedFace,
       from: strokeFrom || hit.point, to: hit.point,
       radius: brushRadius, view: _viewDirFor(hit.point),
-      hardness: brushHardness, erase: eraseMode,
+      hardness: brushHardness, erase,
       edgeLimit: _brushEdgeLimit(), whole: !brushPrecision,
     });
   } else {
-    paintTree.paintFaces(slot, [seedFace], eraseMode);
+    paintTree.paintFaces(slot, [seedFace], erase);
   }
 }
 
@@ -2647,8 +3114,8 @@ function _newLayer(opts = {}) {
     mapName:  activeMapEntry?.name ?? null,
     customId: activeMapEntry?.customId ?? null,
     mapEntry: activeMapEntry,
-    // Mask mode: false = painted surfaces are excluded (everything else
-    // textured); true = Include Only, painted surfaces are the textured ones.
+    // Mask mode: false = Add mode, painted surfaces receive texture displacement;
+    // true = Remove mode, painted surfaces don't receive texture displacement.
     // The paint itself lives in paintTree under this layer's id.
     includeOnly: false,
     maskModeChosen: false,
@@ -2683,7 +3150,7 @@ function _mapEntryInUse(entry) {
 function _activateLayer(idx, { commitUndo = true } = {}) {
   if (idx === activeLayer || idx < 0 || idx >= layers.length) return;
   _flushUndoCapture();
-  if (exclusionTool) setExclusionTool(null);
+  if (maskTool) setMaskTool(null);
   _storeActiveLayer();
   activeLayer = idx;
   _undoApplyDepth++;
@@ -2708,7 +3175,7 @@ function _materialiseActiveLayer() {
     maskModeChosen = !!L.maskModeChosen || selectionMode;
     updateMaskModeButtons();
     _falloffDirty = true;
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   } finally {
     _autoSavePaused = pausedBefore;
   }
@@ -2730,7 +3197,7 @@ function _applyLayerMap(L) {
 function _addLayer() {
   if (layers.length >= MAX_LAYERS) return;
   _flushUndoCapture();
-  if (exclusionTool) setExclusionTool(null);
+  if (maskTool) setMaskTool(null);
   _storeActiveLayer();
   layers.push(_newLayer({ includeOnly: true, maskModeChosen: true }));
   activeLayer = layers.length - 1;
@@ -2741,7 +3208,7 @@ function _addLayer() {
   // first click on a face gives the layer its surface.
   maskModeChosen = true;
   updateMaskModeButtons();
-  if (!exclusionTool) setExclusionTool('bucket');
+  if (!maskTool) setMaskTool('bucket');
   _renderLayerStrip();
   updatePreview();
   _autoSaveSettings();
@@ -2752,7 +3219,7 @@ function _removeLayer(idx) {
   if (layers.length <= 1 || idx < 0 || idx >= layers.length) return;
   _flushUndoCapture();
   if (idx === activeLayer) {
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     layers.splice(idx, 1);
     activeLayer = Math.min(idx, layers.length - 1);
     _syncTreeLayers();
@@ -2913,7 +3380,7 @@ function _pipelineInputs() {
     const faceWeights = (excluded.size > 0 || selectionMode || hasAngleMask)
       ? buildCombinedFaceWeights(currentGeometry, excluded, selectionMode, settings, softFaces)
       : null;
-    const softExclude = softValues ? buildSoftExclusion(vertId, softValues, excluded, selectionMode) : null;
+    const softExclude = softValues ? buildSoftMask(vertId, softValues, excluded, selectionMode) : null;
     const e = parts[0].entry;
     return { positions, faceWeights, softExclude, imageData: e.imageData, imgWidth: e.width, imgHeight: e.height, layers: null, label: _mapLabel(activeMapEntry) };
   }
@@ -3109,12 +3576,12 @@ function _schedulePaintRefresh() {
   if (_paintRefreshRaf) return;
   _paintRefreshRaf = requestAnimationFrame(() => {
     _paintRefreshRaf = 0;
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   });
 }
 function _flushPaintRefresh() {
   if (_paintRefreshRaf) { cancelAnimationFrame(_paintRefreshRaf); _paintRefreshRaf = 0; }
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 }
 
 // ── Place on Face ─────────────────────────────────────────────────────────────
@@ -3122,7 +3589,7 @@ function _flushPaintRefresh() {
 // ── Shift-line preview for brush painting ─────────────────────────────────
 
 function _updateShiftLinePreview(e) {
-  if (!e.ctrlKey || !_lastPaintHitPoint || !exclusionTool || exclusionTool !== 'brush') {
+  if (!e.ctrlKey || !_lastPaintHitPoint || !maskTool || maskTool !== 'brush') {
     _clearShiftLinePreview();
     return;
   }
@@ -3239,7 +3706,7 @@ function toggleStampPlace(active) {
   stampPlaceActive = active;
   stampPlaceBtn.classList.toggle('active', active);
   if (active) {
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     if (placeOnFaceActive) togglePlaceOnFace(false);
     if (rotateActive) toggleRotateMode(false);
     canvas.style.cursor = 'crosshair';
@@ -3251,9 +3718,9 @@ function toggleStampPlace(active) {
       _autoSaveSettings();
     }
     _setStampWheelArmed(false);
-    if (!exclusionTool && !placeOnFaceActive) canvas.style.cursor = '';
+    if (!maskTool && !placeOnFaceActive) canvas.style.cursor = '';
   }
-  setSectionHandlesLocked(!!exclusionTool || placeOnFaceActive || active);
+  setSectionHandlesLocked(!!maskTool || placeOnFaceActive || active);
 }
 
 /**
@@ -3534,7 +4001,7 @@ function _scaleStampBy(factor) {
 
 /** 'move' cursor over the stamp's patch while no tool owns the cursor. */
 function _updateStampHoverCursor(e) {
-  const free = !placeOnFaceActive && !exclusionTool && !stampPlaceActive && !rotateActive && e.buttons === 0;
+  const free = !placeOnFaceActive && !maskTool && !stampPlaceActive && !rotateActive && e.buttons === 0;
   const over = free && !!_stampPatchHit(e);
   if (over === _stampHoverCursor) return;
   _stampHoverCursor = over;
@@ -3597,17 +4064,17 @@ function _endStampDrag() {
 function togglePlaceOnFace(active) {
   placeOnFaceActive = active;
   placeOnFaceBtn.classList.toggle('active', active);
-  setSectionHandlesLocked(!!exclusionTool || active);
+  setSectionHandlesLocked(!!maskTool || active);
 
   if (active) {
     // Deactivate exclusion tool
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     // Deactivate rotate mode
     if (rotateActive) toggleRotateMode(false);
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     canvas.style.cursor = 'crosshair';
   } else {
-    if (!exclusionTool) canvas.style.cursor = '';
+    if (!maskTool) canvas.style.cursor = '';
     _lastHoverTriIdx = -1;
     setHoverPreview(null);
   }
@@ -3627,7 +4094,7 @@ function updatePlaceOnFaceHover(e) {
   }
   if (triIdx === _lastHoverTriIdx) return;
   _lastHoverTriIdx = triIdx;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])));
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set([triIdx])));
 }
 
 function handlePlaceOnFaceClick(e) {
@@ -3705,16 +4172,22 @@ function handlePlaceOnFaceClick(e) {
   dispPreviewToggle.checked = false;
 
   // Deactivate tools but keep the paint (face indices are stable after rotation)
-  exclusionTool     = null;
+  maskTool     = null;
   eraseMode         = false;
   isPainting        = false;
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
@@ -3744,7 +4217,7 @@ function handlePlaceOnFaceClick(e) {
   updatePreview();
 
   // Rebuild the paint display with the new vertex positions (face indices unchanged)
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Exit place-on-face mode
   togglePlaceOnFace(false);
@@ -3760,7 +4233,7 @@ function toggleRotateMode(active) {
   if (active) {
     // Deactivate conflicting modes
     if (placeOnFaceActive) togglePlaceOnFace(false);
-    if (exclusionTool) setExclusionTool(null);
+    if (maskTool) setMaskTool(null);
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
 
     // Snapshot original positions (and the matching pose transform) for reset
@@ -3899,7 +4372,7 @@ function _rotateFinalize() {
   _rebuildPaintTreeKeepingPaint(adjData);
 
   // Rebuild the paint display
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Dispose old preview material so it gets recreated
   if (previewMaterial) {
@@ -3912,27 +4385,440 @@ function _rotateFinalize() {
   updatePreview();
 }
 
-function refreshExclusionOverlay() {
+function refreshMaskOverlay() {
   if (!currentGeometry || !paintTree) return;
 
   _falloffDirty = true;
 
-  // Never show the flat-coloured MeshLambertMaterial overlay — the custom
+  // Never show the flat-coloured MeshLambertMaterial overlay - the custom
   // shader handles mask visualisation with smooth, view-dependent shading.
-  setExclusionOverlay(null);
+  setMaskOverlay(null);
   const { faces: n, softVertices } = paintTree.countPainted(_activeSlot());
-  let countText = selectionMode
-    ? t(n === 1 ? 'excl.faceSelected' : 'excl.facesSelected', { n: n.toLocaleString() })
-    : t(n === 1 ? 'excl.faceExcluded' : 'excl.facesExcluded', { n: n.toLocaleString() });
-  if (softVertices > 0) countText += ' · ' + t('excl.softVertices', { n: softVertices.toLocaleString() });
-  exclCount.textContent = countText;
+  // The paint tree stores the selection in both modes, so the count is the
+  // number of selected faces regardless of Add/Remove.
+  let countText = t(n === 1 ? 'mask.faceSelected' : 'mask.facesSelected', { n: n.toLocaleString() });
+  if (softVertices > 0) countText += '\u00b7' + t('mask.softVertices', { n: softVertices.toLocaleString() });
+  maskCount.textContent = countText;
 
   // A split or merge changes the mesh the viewer shows; the paint itself is
   // an attribute update.
   _refreshPaintGeometry();
   updateFaceMask(_displayGeometry());
+
+  // The tint's strength follows the paint state, so it has to be re-evaluated
+  // whenever the mask changes.
+  _refreshFaceColorOverlay();
 }
 
+// --- 3MF face colours ---------------------------------------------------------
+// The 3MF loader stores one palette index per base triangle in
+// currentGeometry.userData.faceColors; currentFaceColors mirrors it so the
+// "Colour" tab can offer one entry per colour the mesh really uses.
+
+
+/** Select side faces for the initial texture preview using the Angle tool's Z-normal matcher. */
+function _seedSideFaces() {
+  if (!currentGeometry || !paintTree) return;
+  const sideFaces = collectAngleFaces(
+    currentGeometry.attributes.position.array,
+    45,
+    135,
+  );
+  if (!sideFaces.length) return;
+  paintTree.paintFaces(_activeSlot(), sideFaces, false);
+  maskModeChosen = true;
+  updateMaskModeButtons();
+  refreshMaskOverlay();
+}
+
+/** Collect faces whose normal angle to global +Z matches the Z dial. */
+function _collectZAngleFaces() {
+  if (!currentGeometry) return [];
+  return collectAngleFaces(
+    currentGeometry.attributes.position.array,
+    angleZState.inner,
+    angleZState.outer,
+  );
+}
+
+/** Collect faces whose XY normal projection matches the full-circle XY dial. */
+function _collectXYAngleFaces() {
+  if (!currentGeometry) return [];
+  return collectXYAngleFaces(
+    currentGeometry.attributes.position.array,
+    angleXYState.inner,
+    angleXYState.outer,
+  );
+}
+
+/** Intersection of the Z and XY filters: Z restricts polar angle and XY restricts direction. */
+function _collectAllAngleFaces() {
+  const zFaces = new Set(_collectZAngleFaces());
+  return _collectXYAngleFaces().filter(face => zFaces.has(face));
+}
+
+/** Preview the faces that would be affected by the current angle settings. */
+function _previewAngleFaces() {
+  if (!currentGeometry || !paintTree) {
+    setHoverPreview(null);
+    return;
+  }
+
+  const affectedFaces = new Set(_collectAllAngleFaces());
+  if (affectedFaces.size > 0) {
+    // Use the same colors as brush hover: yellow for Add mode, grey for Remove mode
+    const isErase = selectionMode !== eraseMode;
+    const previewColor = isErase ? 0x999999 : 0xffee00;
+    setHoverPreview(
+      buildMaskOverlayGeo(currentGeometry, affectedFaces),
+      previewColor
+    );
+    requestRender();
+  } else {
+    setHoverPreview(null);
+    requestRender();
+  }
+}
+
+/** Apply the current Z and XY angle settings to the selection. */
+function _applyAngleFaces() {
+  if (!currentGeometry || !paintTree) return;
+
+  const affectedFaces = _collectAllAngleFaces();
+  if (affectedFaces.length > 0) {
+    // Apply to selection based on current mode (same logic as brush)
+    const erase = selectionMode !== eraseMode;
+    paintTree.paintFaces(_activeSlot(), affectedFaces, erase);
+    maskModeChosen = true;
+    updateMaskModeButtons();
+    refreshMaskOverlay();
+    updatePreview();
+    // Clear the preview highlight after applying
+    setHoverPreview(null);
+  }
+}
+
+/** "Add" vs "Remove Colored Faces" follows the active masking mode. */
+function _updateColorAddButton() {
+  // Button removed - clicking a colour now directly applies it
+  // This function is kept for compatibility but does nothing
+}
+
+/** Fill the colour picker and its menu for the current mesh. */
+function _updateFaceColorRow() {
+  const hide = () => {
+    currentFaceColors = null;
+    _selectedColorIdx = -1;
+    _hoveredColorIdx = -1;
+    _colorMenuOpen = false;
+    maskColorMenu.classList.add('hidden');
+    maskColorMenu.innerHTML = '';
+    maskColorSwatch.style.background = '';
+    maskColorValue.textContent = '';
+    maskColorBtn.classList.remove('active');
+    maskColorBtn.setAttribute('aria-pressed', 'false');
+    maskColorRow.classList.add('hidden');
+    maskColorBtn.classList.add('hidden');   // Hide the button when no colors
+    _faceColorOverlayGeo = null;
+    _faceColorOverlayVerts = -1;
+    setHoverPreview(null);
+  };
+  const fc = currentFaceColors;
+  if (!fc || !fc.perFace || !fc.palette || !fc.colorCount) { hide(); return; }
+  const counts = countColors(fc.perFace, fc.colorCount);
+  const used = usedColorIndices(fc.perFace, fc.colorCount);
+  if (!used.length) { hide(); return; }
+  
+  // Show the button when there are colors
+  maskColorBtn.classList.remove('hidden');
+  
+  // Build the dropdown menu (for >= 10 colors)
+  const frag = document.createDocumentFragment();
+  for (const c of used) {
+    const item = document.createElement('div');
+    item.className = 'mask-color-item';
+    item.title = _faceColorHex(c);
+    const swatch = document.createElement('span');
+    swatch.className = 'mask-color-item-swatch';
+    swatch.style.background = _faceColorRGB(c);
+    const label = document.createElement('span');
+    label.className = 'mask-color-item-text';
+    label.textContent = t('mask.colorFaceCount', { n: counts[c].toLocaleString() });
+    item.appendChild(swatch);
+    item.appendChild(label);
+    item.addEventListener('click', () => _selectFaceColor(c));
+    item.addEventListener('mouseenter', () => _previewFaceColor(c));
+    item.addEventListener('mouseleave', () => _previewFaceColor(-1));
+    frag.appendChild(item);
+  }
+  maskColorMenu.innerHTML = '';
+  maskColorMenu.appendChild(frag);
+  
+  // Build the grid (for < 10 colors)
+  if (used.length < 10) {
+    const gridFrag = document.createDocumentFragment();
+    for (const c of used) {
+      const item = document.createElement('div');
+      item.className = 'mask-color-grid-item';
+      if (c === _selectedColorIdx) item.classList.add('selected');
+      item.title = _faceColorHex(c);
+      
+      const swatch = document.createElement('div');
+      swatch.className = 'mask-color-grid-item-swatch';
+      swatch.style.background = _faceColorRGB(c);
+      
+      const count = document.createElement('div');
+      count.className = 'mask-color-grid-item-count';
+      count.textContent = counts[c].toLocaleString();
+      
+      item.appendChild(swatch);
+      item.appendChild(count);
+      item.addEventListener('click', () => _selectFaceColor(c));
+      item.addEventListener('mouseenter', () => _previewFaceColor(c));
+      item.addEventListener('mouseleave', () => _previewFaceColor(-1));
+      gridFrag.appendChild(item);
+    }
+    maskColorGrid.innerHTML = '';
+    maskColorGrid.appendChild(gridFrag);
+    maskColorGrid.classList.remove('hidden');
+    maskColorPicker.classList.add('hidden');  // Hide dropdown when grid is shown
+  } else {
+    maskColorGrid.classList.add('hidden');
+    maskColorPicker.classList.remove('hidden');
+  }
+
+  if (!(maskTool === 'color')) {
+    _selectedColorIdx = -1;
+    _hoveredColorIdx = -1;
+    _colorMenuOpen = false;
+    maskColorMenu.classList.add('hidden');
+    maskColorSwatch.style.background = '';
+    maskColorValue.textContent = '';
+  }
+  maskColorRow.classList.toggle('hidden', !(maskTool === 'color'));
+  _updateColorAddButton();
+  _refreshFaceColorOverlay();
+}
+
+/** '#RRGGBB' for one palette entry (RGB floats, 0-255). */
+function _faceColorHex(idx) {
+  const fc = currentFaceColors;
+  const p = idx * 3;
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return ('#' + part(fc.palette[p]) + part(fc.palette[p + 1]) + part(fc.palette[p + 2])).toUpperCase();
+}
+
+/** 'rgb(r, g, b)' for one palette entry (RGB floats, 0-255). */
+function _faceColorRGB(idx) {
+  const fc = currentFaceColors;
+  const p = idx * 3;
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return 'rgb(' + part(fc.palette[p]) + ', ' + part(fc.palette[p + 1]) + ', ' + part(fc.palette[p + 2]) + ')';
+}
+
+/** Close the colour menu and clear any hover highlight. */
+function _closeColorMenu() {
+  _colorMenuOpen = false;
+  maskColorMenu.classList.add('hidden');
+  _previewFaceColor(-1);
+}
+
+/** Open or close the colour menu. */
+function _toggleColorMenu() {
+  _colorMenuOpen = !_colorMenuOpen;
+  maskColorMenu.classList.toggle('hidden', !_colorMenuOpen);
+  if (!_colorMenuOpen) _previewFaceColor(-1);
+}
+
+/** Apply a colour to the selection (add or remove based on mode). */
+function _selectFaceColor(c) {
+  _selectedColorIdx = c;
+  _colorMenuOpen = false;
+  maskColorMenu.classList.add('hidden');
+  
+  // Apply the colour to the selection
+  const fc = currentFaceColors;
+  if (!paintTree || !fc || !fc.perFace) return;
+  
+  const faces = facesOfColors(fc.perFace, [c]);
+  if (!faces.length) return;
+  
+  // Apply to selection based on current mode (same logic as brush)
+  const erase = selectionMode !== eraseMode;
+  paintTree.paintFaces(_activeSlot(), faces, erase);
+  maskModeChosen = true;
+  updateMaskModeButtons();
+  refreshMaskOverlay();
+  updatePreview();
+  
+  // Update the swatch and value display
+  maskColorSwatch.style.background = _faceColorRGB(c);
+  const counts = countColors(fc.perFace, fc.colorCount);
+  maskColorValue.textContent =
+    t('mask.colorFaceCount', { n: counts[c].toLocaleString() });
+  
+  // Preview the applied faces
+  _previewFaceColor(c);
+}
+
+/**
+ * A highlight colour that is easy to tell apart from the face colour it
+ * marks. Pushing the hue away from the face's own luminance - toward white
+ * for dark faces, toward black for light ones - keeps the hue recognisable
+ * while guaranteeing the highlight reads as a change even when the palette
+ * colour is pale or dark.
+ */
+function _highlightColor(r, g, b) {
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;   // ITU-R BT.709, 0-255
+  const k = 0.7;
+  if (lum < 128) {
+    r += (255 - r) * k; g += (255 - g) * k; b += (255 - b) * k;
+  } else {
+    r *= (1 - k); g *= (1 - k); b *= (1 - k);
+  }
+  const part = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  return (part(r) << 16) | (part(g) << 8) | part(b);
+}
+
+/**
+ * Highlight one colour's faces in the viewport, using the same overlay the
+ * fill tool previews with, so the highlight never depends on blend order.
+ */
+function _previewFaceColor(c) {
+  if (_hoveredColorIdx === c) return;
+  _hoveredColorIdx = c;
+  if (c < 0 || !currentGeometry || !currentFaceColors) {
+    setHoverPreview(null);
+    requestRender();
+    return;
+  }
+  const faces = facesOfColors(currentFaceColors.perFace, [c]);
+  if (!faces.length) {
+    setHoverPreview(null);
+    requestRender();
+    return;
+  }
+  const fc = currentFaceColors;
+  const p = c * 3;
+  setHoverPreview(
+    buildMaskOverlayGeo(currentGeometry, new Set(faces)),
+    _highlightColor(fc.palette[p], fc.palette[p + 1], fc.palette[p + 2])
+  );
+  requestRender();
+}
+
+/**
+ * Tint the viewport with the palette while the Colour tab is open, at full
+ * strength so the model's own colours read clearly. Cleared otherwise, and
+ * whenever a displaced preview is on screen.
+ */
+function _refreshFaceColorOverlay() {
+  const fc = currentFaceColors;
+  const pos = currentGeometry ? currentGeometry.attributes.position : null;
+  const displaced = settings.useDisplacement && !!dispPreviewGeometry;
+  const want = !!(fc && pos && pos.count === fc.perFace.length * 3 &&
+                  !displaced && maskTool === 'color');
+  if (want) {
+    // Corners the active layer paints show the textured mesh underneath, so
+    // the tint has to leave exactly those alone - fading the whole tint out
+    // would wash the rest of the palette back to a pale base colour.
+    let skip = null;
+    let paintedCount = 0;
+    if (paintTree) {
+      try {
+        const slot = _activeSlot();
+        const info = paintTree.countPainted(slot);
+        paintedCount = info ? info.faces : 0;
+        if (paintedCount) {
+          // _layerCoverOn() takes a *layer index*, not a paint-tree
+          // slot - passing the slot twice would map it a second time.
+          const r = _layerCoverOn(activeLayer, currentGeometry);
+          const cover = r && r.cover;
+          if (cover && cover.length === pos.count) {
+            skip = new Uint8Array(pos.count);
+            // Cover 1 means textured: painted (selected) corners are skipped
+            // in BOTH modes, since the selection never inverts.
+            for (let i = 0; i < pos.count; i++) {
+              skip[i] = cover[i] > 0.001 ? 1 : 0;
+            }
+          }
+        }
+      } catch (e) { paintedCount = 0; }
+    }
+    // Rebuild whenever the geometry or the painted region changes.
+    const sig = paintedCount + (skip ? 1000000 : 0);
+    if (!_faceColorOverlayGeo || _faceColorOverlayVerts !== pos.count ||
+        _faceColorOverlayPainted !== sig) {
+      if (_faceColorOverlayGeo) { _faceColorOverlayGeo.dispose(); _faceColorOverlayGeo = null; }
+      // cornerColors() already returns per-vertex RGB floats (0-255), one
+      // triplet per vertex, so no palette lookup is needed here.
+      const corners = cornerColors(fc.perFace, fc.palette, fc.colorCount);
+      const src = pos.array;
+      const positions = new Float32Array(pos.count * 3);
+      const rgb = new Float32Array(pos.count * 3);
+      let w = 0;
+      const triCount = pos.count / 3;
+      for (let f = 0; f < triCount; f++) {
+        // Faces the file carries no colour for, and faces the active layer
+        // paints, are left to the mesh underneath.
+        if (fc.perFace && fc.perFace[f] < 0) continue;
+        let painted = false;
+        for (let k = 0; k < 3 && !painted; k++) if (skip && skip[f * 3 + k]) painted = true;
+        if (painted) continue;
+        for (let k = 0; k < 3; k++) {
+          const v = f * 3 + k;
+          positions[w * 3] = src[v * 3];
+          positions[w * 3 + 1] = src[v * 3 + 1];
+          positions[w * 3 + 2] = src[v * 3 + 2];
+          rgb[w * 3] = corners[v * 3] / 255;
+          rgb[w * 3 + 1] = corners[v * 3 + 1] / 255;
+          rgb[w * 3 + 2] = corners[v * 3 + 2] / 255;
+          w++;
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions.slice(0, w * 3), 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(rgb.slice(0, w * 3), 3));
+      _faceColorOverlayGeo = geo;
+      _faceColorOverlayVerts = pos.count;
+      _faceColorOverlayPainted = sig;
+    }
+    setFaceColorOverlay('tint', _faceColorOverlayGeo, 1.0);
+  } else {
+    if (_faceColorOverlayGeo) {
+      _faceColorOverlayGeo.dispose();
+      _faceColorOverlayGeo = null;
+      _faceColorOverlayVerts = -1;
+    }
+    setFaceColorOverlay('tint', null);
+  }
+}
+
+/**
+ * Apply every face carrying the selected 3MF colour to the active layer.
+ * Additive by design: the layer keeps whatever is already painted.
+ */
+function _addSelectedColorFaces() {
+  const fc = currentFaceColors;
+  if (!paintTree || !fc || !fc.perFace) return;
+  const c = _selectedColorIdx;
+  if (c < 0 || c >= fc.colorCount) return;
+  const faces = facesOfColors(fc.perFace, [c]);
+  if (!faces.length) return;
+  // The colour tab adds faces to the selection in Add mode and removes them
+  // in Remove mode (the selection is persistent in both).
+  const erase = selectionMode !== eraseMode;
+  paintTree.paintFaces(_activeSlot(), faces, erase);
+  maskModeChosen = true;
+  updateMaskModeButtons();
+  refreshMaskOverlay();
+  updatePreview();
+
+  // Immediate confirmation in the viewport: mark the faces that were just
+  // applied with the same overlay the fill tool previews with, so the user
+  // sees exactly what the button touched.
+  _previewFaceColor(_selectedColorIdx);
+}
 function updateBrushCursor(e) {
   if (!brushIsRadius || !currentGeometry) {
     brushCursorEl.style.display = 'none';
@@ -3991,18 +4877,20 @@ function updateBrushHover(e) {
   if (brushIsRadius) {
     if (brushPrecision || !paintTree) { _lastHoverTriIdx = -1; setHoverPreview(null); return; }
     const seed = _baseFaceOf(hit.faceIndex, mesh.geometry);
-    const faces = paintTree.facesUnderBrush(seed, hit.point, brushRadius, _viewDirFor(hit.point)).sort((a, b) => a - b);
-    const key = (eraseMode ? 'e' : 'p') + faces.join(',');
+    const faces = paintTree.facesUnderBrush(seed, hit.point, brushRadius, _viewDirFor(hit.point)).sort((a, b) => b - a);
+    const erase = selectionMode !== eraseMode;
+    const key = (erase ? 'e' : 'p') + faces.join(',');
     if (_lastHoverTriIdx !== -1 && key === _lastHoverKey) return;
     _lastHoverTriIdx = seed;
     _lastHoverKey = key;
-    setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set(faces)), eraseMode ? 0x999999 : 0xffee00);
+    setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set(faces)), erase ? 0x999999 : 0xffee00);
     return;
   }
   const triIdx = _baseFaceOf(hit.faceIndex, mesh.geometry);
   if (triIdx === _lastHoverTriIdx) return;
   _lastHoverTriIdx = triIdx;
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, new Set([triIdx])), eraseMode ? 0x999999 : 0xffee00);
+  const eraseSingle = selectionMode !== eraseMode;
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, new Set([triIdx])), eraseSingle ? 0x999999 : 0xffee00);
 }
 
 function updateBucketHover(e) {
@@ -4014,7 +4902,8 @@ function updateBucketHover(e) {
     return;
   }
   const hovered = bucketFill(triIdx, triangleAdjacency, bucketThreshold);
-  setHoverPreview(buildExclusionOverlayGeo(currentGeometry, hovered), eraseMode ? 0x999999 : 0xffee00);
+  const eraseBucket = selectionMode !== eraseMode;
+  setHoverPreview(buildMaskOverlayGeo(currentGeometry, hovered), eraseBucket ? 0x999999 : 0xffee00);
 }
 
 // ── Slider helper ─────────────────────────────────────────────────────────────
@@ -4165,36 +5054,43 @@ function loadDefaultCube() {
   // Reset the paint (every layer's strokes indexed the previous mesh)
   _dropPaintGeometry();
   paintTree         = null;
-  exclusionTool     = null;
+  maskTool     = null;
   eraseMode         = false;
   isPainting        = false;
-  // Exclude reverts to the neutral (unhighlighted) default; include-only
-  // persists across loads and stays highlighted.
-  maskModeChosen    = selectionMode;
+  // Start fresh in Add mode (the default)
+  selectionMode     = false;
+  maskModeChosen    = false;
   updateMaskModeButtons();
   if (placeOnFaceActive) togglePlaceOnFace(false);
   if (rotateActive) toggleRotateMode(false);
   if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
   rotateAngles = { x: 0, y: 0, z: 0 };
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
-  setExclusionOverlay(null);
+  setMaskOverlay(null);
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
-  exclCount.textContent = t('excl.initExcluded');
+  maskCount.textContent = t('mask.initExcluded');
 
   const adjData = buildAdjacency(geo);
   triangleAdjacency = adjData.adjacency;
   triangleCentroids = adjData.centroids;
   triangleFaceNormals = adjData.faceNormals;
   _createPaintTree(adjData);
+  _seedSideFaces();
 
   // Pre-calculate an initial tile size that looks nice on this model; from
   // here on the value is absolute (mm) and independent of the model bounds.
@@ -4293,7 +5189,7 @@ function closeStepDialog() {
 
 let _importSeq = 0; // guards the shared progress bar against superseded imports
 
-async function handleModelFile(file, stepSettings = null) {
+async function handleModelFile(file, stepSettings = null, { seedSideMask = true } = {}) {
   const isStep = /\.(step|stp)$/i.test(file.name);
   // A STEP file without chosen settings goes through the import dialog first;
   // the dialog's Import button re-enters here with settings resolved.
@@ -4390,30 +5286,36 @@ async function handleModelFile(file, stepSettings = null) {
     // Reset the paint for the new mesh (every layer's strokes indexed the previous one)
     _dropPaintGeometry();
     paintTree         = null;
-    exclusionTool     = null;
+    maskTool     = null;
     eraseMode         = false;
     isPainting        = false;
-    // Exclude reverts to the neutral (unhighlighted) default; include-only
-    // persists across loads and stays highlighted.
-    maskModeChosen    = selectionMode;
+    // Start fresh in Add mode (the default)
+    selectionMode     = false;
+    maskModeChosen    = false;
     updateMaskModeButtons();
     if (placeOnFaceActive) togglePlaceOnFace(false);
     if (rotateActive) toggleRotateMode(false);
     if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
     rotateAngles = { x: 0, y: 0, z: 0 };
     rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-    exclBrushBtn.classList.remove('active');
-    exclBucketBtn.classList.remove('active');
-    exclBrushTypeRow.classList.add('hidden');
-    exclBrushModeRow.classList.add('hidden');
-    exclRadiusRow.classList.add('hidden');
-    exclHardnessRow.classList.add('hidden');
-    exclThresholdRow.classList.add('hidden');
+    maskBrushBtn.classList.remove('active');
+    maskBucketBtn.classList.remove('active');
+    maskColorBtn.classList.remove('active');
+    maskColorBtn.setAttribute('aria-pressed', 'false');
+    maskColorRow.classList.add('hidden');
+    maskAngleBtn.classList.remove('active');
+    maskAngleBtn.setAttribute('aria-pressed', 'false');
+    maskAngleRow.classList.add('hidden');
+    maskBrushTypeRow.classList.add('hidden');
+    maskBrushModeRow.classList.add('hidden');
+    maskRadiusRow.classList.add('hidden');
+    maskHardnessRow.classList.add('hidden');
+    maskThresholdRow.classList.add('hidden');
     canvas.style.cursor = '';
-    setExclusionOverlay(null);
+    setMaskOverlay(null);
     setHoverPreview(null);
     _lastHoverTriIdx = -1;
-    exclCount.textContent = t('excl.initExcluded');
+    maskCount.textContent = t('mask.initExcluded');
     // Build adjacency data for brush/bucket tools (synchronous; fast enough for
     // typical STL sizes processed by this tool)
     const adjData = buildAdjacency(currentGeometry);
@@ -4422,6 +5324,9 @@ async function handleModelFile(file, stepSettings = null) {
     triangleFaceNormals = adjData.faceNormals;
     _createPaintTree(adjData);
     updateMeshDiagnostics(adjData, currentGeometry.attributes.position.count / 3);
+
+    // A fresh model starts with its side faces selected for the texture preview.
+    if (seedSideMask) _seedSideFaces();
 
     // Carry scale, offset, rotation, and all other tuning across model swaps —
     // they're normalized to the bounding box so they apply meaningfully to the
@@ -4551,13 +5456,13 @@ function toggleDiagHighlight(kind) {
       addDiagFaces(geo, SHELL_COLORS[s % SHELL_COLORS.length], 0.55);
     }
   } else if (kind === 'intersects' && lastAdvancedDiag && lastAdvancedDiag.intersectFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.intersectFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.intersectFaces);
     addDiagFaces(geo, 0xff0000, 0.7, true);
   } else if (kind === 'bodyIntersects' && lastAdvancedDiag && lastAdvancedDiag.bodyIntersectFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.bodyIntersectFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.bodyIntersectFaces);
     addDiagFaces(geo, 0xf59e0b, 0.7, true);
   } else if (kind === 'overlaps' && lastAdvancedDiag && lastAdvancedDiag.overlapFaces) {
-    const geo = buildExclusionOverlayGeo(currentGeometry, lastAdvancedDiag.overlapFaces);
+    const geo = buildMaskOverlayGeo(currentGeometry, lastAdvancedDiag.overlapFaces);
     addDiagFaces(geo, 0xf59e0b, 0.7);
   }
 }
@@ -4782,8 +5687,8 @@ function updateFaceMask(geometry, { forceFalloff = false } = {}) {
 
   // Skip expensive per-vertex falloff and boundary edge recomputation while
   // actively masking; both will be recalculated when the masking tool is
-  // deactivated (in setExclusionTool → updateFaceMask with exclusionTool=null).
-  if (forceFalloff || (!exclusionTool && (_falloffDirty || geometry !== _falloffGeometry))) {
+  // deactivated (in setMaskTool → updateFaceMask with maskTool=null).
+  if (forceFalloff || (!maskTool && (_falloffDirty || geometry !== _falloffGeometry))) {
     const f = falloffAttr.array;
     f.fill(1.0);
     typeAttr.array.fill(1.0);
@@ -4799,7 +5704,7 @@ function updateFaceMask(geometry, { forceFalloff = false } = {}) {
     }
     falloffAttr.needsUpdate = true;
     typeAttr.needsUpdate = true;
-    if (!exclusionTool) computeBoundaryEdges(geometry, activeSlot >= 0 ? hards[activeSlot] : null, settings.boundaryFalloff ?? 0);
+    if (!maskTool) computeBoundaryEdges(geometry, activeSlot >= 0 ? hards[activeSlot] : null, settings.boundaryFalloff ?? 0);
     _falloffDirty = false;
     _falloffGeometry = geometry;
   }
@@ -5074,7 +5979,7 @@ function computeBoundaryEdges(geometry, userMaskedFaces, falloff) {
   const edgeFaces = new Map();   // numeric edge key → [face, ...]
   const edgePos   = new Map();   // numeric edge key → [[x,y,z], [x,y,z]]
   // ids < posCount, so a*posCount+b is collision-free below ~94M vertices
-  // (same bound as exclusion.js numEdgeKey).
+  // (same bound as mask.js numEdgeKey).
   const EKM = posCount;
   const ids = new Uint32Array(3);
   const ptx = new Float64Array(3), pty = new Float64Array(3), ptz = new Float64Array(3);
@@ -5284,6 +6189,7 @@ function _syncPreviewMaterial() {
 
 function updatePreview() {
   if (!currentGeometry || !currentBounds) return;
+  _refreshFaceColorOverlay();
 
   if (!_hasTexturedLayer()) {
     // No map yet — plain material
@@ -5346,8 +6252,8 @@ async function toggleDisplacementPreview(enable) {
   settings.useDisplacement = enable;
 
   // Exit surface masking mode when the 3D preview is activated
-  if (enable && exclusionTool) {
-    setExclusionTool(null);
+  if (enable && maskTool) {
+    setMaskTool(null);
   }
 
   // Supersede any in-flight build (a re-enable restarts it).
@@ -5460,8 +6366,7 @@ function _previewExcludedFaces() {
   const hardFlags = [];
   for (const { index, isActive } of _layerSlots()) {
     if (!layers[index].visible) continue;
-    const includeOnly = isActive ? selectionMode : !!layers[index].includeOnly;
-    const hard = paintTree.baseFaceUntextured(_slotOf(index), includeOnly);
+    const hard = paintTree.baseFaceUntextured(_slotOf(index));
     if (!hard) return null;   // a layer textures everything → nothing to skip
     hardFlags.push(hard);
   }
@@ -6280,7 +7185,7 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   _renderLayerStrip();
 
   // Exit any active painting/place/rotate modes.
-  exclusionTool = null;
+  maskTool = null;
   eraseMode     = false;
   isPainting    = false;
   if (placeOnFaceActive) togglePlaceOnFace(false);
@@ -6288,13 +7193,19 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   if (stampPlaceActive || _stampWheelArmed) toggleStampPlace(false);
   rotateAngles = { x: 0, y: 0, z: 0 };
   rotateXInput.value = '0'; rotateYInput.value = '0'; rotateZInput.value = '0';
-  exclBrushBtn.classList.remove('active');
-  exclBucketBtn.classList.remove('active');
-  exclBrushTypeRow.classList.add('hidden');
-  exclBrushModeRow.classList.add('hidden');
-  exclRadiusRow.classList.add('hidden');
-  exclHardnessRow.classList.add('hidden');
-  exclThresholdRow.classList.add('hidden');
+  maskBrushBtn.classList.remove('active');
+  maskBucketBtn.classList.remove('active');
+  maskColorBtn.classList.remove('active');
+  maskColorBtn.setAttribute('aria-pressed', 'false');
+  maskColorRow.classList.add('hidden');
+  maskAngleBtn.classList.remove('active');
+  maskAngleBtn.setAttribute('aria-pressed', 'false');
+  maskAngleRow.classList.add('hidden');
+  maskBrushTypeRow.classList.add('hidden');
+  maskBrushModeRow.classList.add('hidden');
+  maskRadiusRow.classList.add('hidden');
+  maskHardnessRow.classList.add('hidden');
+  maskThresholdRow.classList.add('hidden');
   canvas.style.cursor = '';
   setHoverPreview(null);
   _lastHoverTriIdx = -1;
@@ -6317,7 +7228,7 @@ function adoptBakedGeometry(geometry, bounds, opts = {}) {
   // was forced above); no seed = back to the neutral default.
   maskModeChosen = seed.length > 0;
   updateMaskModeButtons();
-  refreshExclusionOverlay();
+  refreshMaskOverlay();
 
   // Update mesh info display.
   triLimitWarning.classList.add('hidden');
@@ -6564,10 +7475,10 @@ function _migrateSnapshotScaleToMm(snap) {
  */
 function setBucketThreshold(value) {
   const v = parseFloat(value);
-  const fallback = parseFloat(exclThresholdSlider.defaultValue);
+  const fallback = parseFloat(maskThresholdSlider.defaultValue);
   bucketThreshold = Math.max(0, Math.min(180, Number.isFinite(v) ? v : fallback));
-  exclThresholdSlider.value = bucketThreshold;
-  exclThresholdVal.value = bucketThreshold;
+  maskThresholdSlider.value = bucketThreshold;
+  maskThresholdVal.value = bucketThreshold;
   _lastHoverTriIdx = -1; // invalidate hover so next mousemove re-computes
 }
 
@@ -6629,8 +7540,7 @@ function applySettingsSnapshot(snap) {
   // then-only linear ramp — fall back to 'linear' rather than keeping the
   // current UI choice, so loaded projects reproduce their original look.
   setFalloffCurve(snap.boundaryFalloffCurve ?? 'linear');
-  setLinkedVal(bottomAngleLimitVal, snap.bottomAngleLimit);
-  setLinkedVal(topAngleLimitVal,    snap.topAngleLimit);
+  // Angle sliders removed - wedge control handles angle settings
   setLinkedVal(refineLenVal,        snap.refineLength);
 
   // maxTriangles uses a <span> for its display, so linkSlider wires it via
@@ -6823,7 +7733,7 @@ function resetSettingsToDefaults() {
     // A reset hands the resolution back to the per-model default.
     refineLengthUserSet = false;
 
-    // Back to a single layer with no paint, in Exclude mode.
+    // Back to a single layer with no paint, in Add mode.
     layers = [_newLayer({ includeOnly: false, maskModeChosen: false })];
     activeLayer = 0;
     _syncTreeLayers();
@@ -6832,7 +7742,7 @@ function resetSettingsToDefaults() {
     maskModeChosen         = false;
     updateMaskModeButtons();
     _renderLayerStrip();
-    if (currentGeometry) refreshExclusionOverlay();
+    if (currentGeometry) refreshMaskOverlay();
 
     const defaultIdx = IMAGE_PRESETS.findIndex(p => p.name === DEFAULT_PRESET_NAME);
     if (defaultIdx >= 0) {
@@ -7096,7 +8006,7 @@ async function importProject(file) {
       // AND clears any existing paint mask, so applied settings + restored mask
       // below will correctly override those resets.
       const stlFile = new File([unzipped['model.stl']], 'model.stl', { type: 'application/octet-stream' });
-      await handleModelFile(stlFile);
+      await handleModelFile(stlFile, null, { seedSideMask: false });
 
       // The bundled model is stored in its original pose; replay the saved
       // in-app rotation so the session resumes exactly as it was exported.
@@ -7136,7 +8046,7 @@ async function importProject(file) {
       activeLayer = 0;
       _syncTreeLayers();
       if (loadMode === 'all') _restoreLegacyProjectMask(unzipped);
-      else if (paintTree) refreshExclusionOverlay();
+      else if (paintTree) refreshMaskOverlay();
       await _applyImportedTexture(unzipped, data);
       _renderLayerStrip();
     }
@@ -7168,7 +8078,7 @@ function _restoreLegacyProjectMask(unzipped) {
     _importLegacyMask(_activeSlot(), mask);
     maskModeChosen = true;
     updateMaskModeButtons();
-    refreshExclusionOverlay();
+    refreshMaskOverlay();
   } catch (err) { console.warn('Could not restore paint mask:', err); }
 }
 

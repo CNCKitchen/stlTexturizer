@@ -465,13 +465,9 @@ const vertexShader = /* glsl */`
     owPlace = vec2(fract(outlineWrap.x), outlineWrap.y);
     vOutlineWrap = outlineWrap;
 
-    // Surface angle masking — hard per-face cutoff using flat face normal
-    float surfaceAngle = degrees(acos(clamp(abs(fN.z), 0.0, 1.0)));
-    float angleMask = 1.0;
-    if (fN.z <  0.0 && bottomAngleLimit >= 1.0)
-      angleMask = min(angleMask, surfaceAngle > bottomAngleLimit ? 1.0 : 0.0);
-    if (fN.z >= 0.0 && topAngleLimit >= 1.0)
-      angleMask = min(angleMask, surfaceAngle > topAngleLimit ? 1.0 : 0.0);
+    // Surface angle masking — DISABLED: now handled by the selection tool
+    // The angle sliders are now part of the selection tool, not a filter
+    float angleMask = 1.0;  // No angle masking - handled by selection tool
     vLayerMask    = layerMask;
     vLayerFalloff = layerFalloff;
     vAngleMask    = angleMask;
