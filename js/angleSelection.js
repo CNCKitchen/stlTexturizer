@@ -207,9 +207,11 @@ export function snapWedge(inner, outer, dragType) {
     const snapped = normalizeAngle(snapHandleToNotch(b));
     if (snapped <= HANDLE_MAX_ANGLE) b = snapped;
   }
+  const roundInner = dragType === 'inner' || dragType === 'arrow' || dragType === 'rotate';
+  const roundOuter = dragType === 'outer' || dragType === 'arrow' || dragType === 'rotate';
   return {
-    inner: Math.round(clampHandleAngle(a)),
-    outer: Math.round(clampHandleAngle(b)),
+    inner: roundInner ? Math.round(clampHandleAngle(a)) : clampHandleAngle(a),
+    outer: roundOuter ? Math.round(clampHandleAngle(b)) : clampHandleAngle(b),
   };
 }
 
@@ -307,7 +309,12 @@ export function snapXYWedge(inner, outer, dragType) {
   } else if (dragType === 'outer') {
     b = normalizeAngle(snapHandleToNotch(normalizeAngle(b)));
   }
-  return normalizeXYWedge(Math.round(a), Math.round(b));
+  const roundInner = dragType === 'inner' || dragType === 'arrow' || dragType === 'rotate';
+  const roundOuter = dragType === 'outer' || dragType === 'arrow' || dragType === 'rotate';
+  return normalizeXYWedge(
+    roundInner ? Math.round(a) : a,
+    roundOuter ? Math.round(b) : b,
+  );
 }
 
 // Angle of the XY normal projection measured counterclockwise from global +X.

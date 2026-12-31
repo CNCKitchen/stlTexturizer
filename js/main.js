@@ -2485,9 +2485,9 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
       state.outer = normalized.outer;
     }
   };
-  const updateDisplay = (round = false) => {
+  const updateDisplay = (dragType = null) => {
     normalizeState();
-    updateAngleDisplay(state, innerVal, outerVal, isZ, round);
+    updateAngleDisplay(state, innerVal, outerVal, isZ, dragType);
   };
 
   updateDisplay();
@@ -2507,7 +2507,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
     draw();
     _previewAngleFaces();
   };
-  const commitManualDisplay = () => updateDisplay(false);
+  const commitManualDisplay = () => updateDisplay();
   if (innerVal) {
     innerVal.addEventListener('input', () => setManualAngle(innerVal, true));
     innerVal.addEventListener('change', commitManualDisplay);
@@ -2565,7 +2565,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
     if (dragType) {
       isDragging = true;
       lastAngle = angle;
-      updateDisplay(true);
+      updateDisplay(dragType);
     }
   });
 
@@ -2588,7 +2588,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
     }
 
     lastAngle = angle;
-    updateDisplay(true);
+    updateDisplay(dragType);
     draw();
     _previewAngleFaces();
   });
@@ -2600,7 +2600,7 @@ function initAngleDial(canvas, innerVal, outerVal, state, mode) {
         : snapXYWedge(state.inner, state.outer, dragType);
       state.inner = snapped.inner;
       state.outer = snapped.outer;
-      updateDisplay(true);
+      updateDisplay(dragType);
       draw();
       _previewAngleFaces();
     }
@@ -2701,8 +2701,8 @@ function drawAngleXYDial(ctx, cx, cy, radius, state) {
   drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(innerAngle));
   drawDialHandle(ctx, cx, cy, radius, xyDialCanvasAngle(outerAngle));
   drawDialNotches(ctx, cx, cy, radius, [0, 90, 180, 270], xyDialCanvasAngle);
-  drawAxisArrow(ctx, 6, 120, 20, 0, '#ee7979', 'X');
-  drawAxisArrow(ctx, 6, 120, 0, -20, '#5fc083', 'Y');
+  drawAxisArrow(ctx, 3, 120, 20, 0, '#ee7979', 'X');
+  drawAxisArrow(ctx, 3, 120, 0, -20, '#5fc083', 'Y');
 }
 
 function drawDialHandle(ctx, cx, cy, radius, canvasAngle) {
@@ -2764,13 +2764,15 @@ function drawAxisArrow(ctx, x, y, dx, dy, color, label) {
   ctx.restore();
 }
 
-function updateAngleDisplay(state, innerVal, outerVal, isZ, round = false) {
+function updateAngleDisplay(state, innerVal, outerVal, isZ, dragType = null) {
   if (!innerVal || !outerVal) return;
   const displayAngle = isZ ? mirrorAngle : normalizeXYAngle;
   const inner = displayAngle(state.inner);
   const outer = displayAngle(state.outer);
-  innerVal.value = String(round ? Math.round(inner) : inner);
-  outerVal.value = String(round ? Math.round(outer) : outer);
+  const roundInner = dragType === 'inner' || dragType === 'arrow' || dragType === 'rotate';
+  const roundOuter = dragType === 'outer' || dragType === 'arrow' || dragType === 'rotate';
+  innerVal.value = String(roundInner ? Math.round(inner) : inner);
+  outerVal.value = String(roundOuter ? Math.round(outer) : outer);
 }
 
 function _canvasNDC(e) {

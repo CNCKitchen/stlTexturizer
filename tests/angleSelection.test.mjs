@@ -268,3 +268,12 @@ test('XY face collection selects projected normals and skips degenerate faces', 
   assert.deepEqual(collectXYAngleFaces(positions, 0, 360), [0, 1, 2, 3, 4]);
 });
 
+
+
+test('handle release rounds only the dragged handle and preserves the other', () => {
+  assert.deepEqual(snapWedge(12.5, 45.25, 'inner'), { inner: 13, outer: 45.25 });
+  assert.deepEqual(snapWedge(12.5, 45.25, 'outer'), { inner: 12.5, outer: 45 });
+  assert.deepEqual(snapXYWedge(12.5, 45.25, 'inner'), { inner: 13, outer: 45.25 });
+  assert.deepEqual(snapXYWedge(12.5, 45.25, 'outer'), { inner: 12.5, outer: 45 });
+});
+
